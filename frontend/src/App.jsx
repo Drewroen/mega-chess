@@ -177,7 +177,7 @@ export default function App() {
   const barColor = state.game_over ? '#d4a017' : state.turn === 'white' ? '#e8eaec' : '#798495';
   const secondsLeft = (msLeft / 1000).toFixed(1);
   const mine = state.you.color === state.turn;
-  const turnText = state.game_over ? '' : mine ? "It's YOUR turn" : `It's ${cap(state.turn)}'s turn`;
+  const turnText = state.game_over ? '' : `It's ${state.turn.toUpperCase()}'S turn`;
   const outcome = state.outcome;
   const overTitle = !outcome
     ? ''
@@ -264,7 +264,7 @@ export default function App() {
         <div className="teamcount">{playersLabel(bottomCount)}</div>
         <div className="bottom">
           <div className="timerhead">
-            <span className={`turntext ${mine && !state.game_over ? 'you' : ''}`}>{turnText}</span>
+            <span className={`turntext ${state.turn} ${mine && !state.game_over ? 'mine' : ''}`}>{turnText}</span>
             <span className="clock">{secondsLeft}s</span>
           </div>
           {!state.game_over && (

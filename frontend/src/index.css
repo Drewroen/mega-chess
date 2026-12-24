@@ -72,9 +72,16 @@ body {
   color: #9a9a9a;
 }
 
-.turntext.you {
-  color: #c8e86a;
-  font-weight: 500;
+.turntext.white {
+  color: #e8eaec;
+}
+
+.turntext.black {
+  color: #798495;
+}
+
+.turntext.mine {
+  font-weight: 600;
 }
 
 .clock {
