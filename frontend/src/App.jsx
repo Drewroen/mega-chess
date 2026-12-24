@@ -4,12 +4,31 @@ import { lastMoveLine } from './lastMove';
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'localhost:8080';
 
+// Stable per-browser id so a reconnect lands on the same team
+function playerId() {
+  const KEY = 'mega-chess-player-id';
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) {
+      id =
+        typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+      localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch {
+    return null; // storage blocked (private mode etc.): server just balances normally
+  }
+}
+
 function wsUrl() {
   const host = BACKEND.replace(/^https?:\/\//, '')
     .replace(/^wss?:\/\//, '')
     .replace(/\/$/, '');
   const proto = host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'ws' : 'wss';
-  return `${proto}://${host}/ws`;
+  const pid = playerId();
+  return `${proto}://${host}/ws${pid ? `?pid=${encodeURIComponent(pid)}` : ''}`;
 }
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);

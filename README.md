@@ -35,7 +35,7 @@ Server sends `{"type":"state", ...}` on every change (join/leave, move submitted
 
 Client sends `{"type":"move","from":[row,col],"to":[row,col]}`. Errors come back as `{"type":"error","message":"..."}`.
 
-Players connect with no name: the server assigns `Guest` + 6 random digits that no current player is using (pass `?name=...` to override, handy for tests).
+Players connect with no name: the server assigns `Guest` + 6 random digits that no current player is using (pass `?name=...` to override, handy for tests). The web client sends a stable `?pid=` (kept in localStorage) and the server remembers which team that id joined, so a disconnected player who reconnects lands back on the same team; ids without a remembered team are balanced normally.
 
 ## Local dev
 

@@ -28,6 +28,34 @@ def join(room, name):
     return room.add_player(ws, name), ws
 
 
+def test_reconnecting_client_keeps_its_team():
+    room = Room()
+    a = room.add_player(FakeWS(), None, "cli-1")  # first in -> white
+    room.add_player(FakeWS(), None, "cli-2")  # black
+    assert a.color == "white"
+    room.remove_player(a.id)
+    # while cli-1 is away, someone else takes the open white seat
+    assert room.add_player(FakeWS(), None, "cli-3").color == "white"
+    # black now has fewer players, but cli-1 still comes back to white
+    assert room.add_player(FakeWS(), None, "cli-1").color == "white"
+
+
+def test_unknown_client_id_is_balanced_normally():
+    room = Room()
+    assert room.add_player(FakeWS(), None, "cli-1").color == "white"
+    assert room.add_player(FakeWS(), None, "cli-2").color == "black"
+    assert room.add_player(FakeWS(), None, "cli-3").color == "white"
+
+
+def test_team_memory_is_bounded(monkeypatch):
+    room = Room()
+    monkeypatch.setattr(main, "MAX_REMEMBERED_PIDS", 2)
+    room.add_player(FakeWS(), None, "a")
+    room.add_player(FakeWS(), None, "b")
+    room.add_player(FakeWS(), None, "c")
+    assert list(room.team_by_pid) == ["b", "c"]
+
+
 def test_anonymous_players_get_unique_guest_names():
     room = Room()
     players = [room.add_player(FakeWS(), None) for _ in range(5)]

@@ -3,7 +3,8 @@
 Rules implemented here:
   * Exactly one game runs at all times; when it ends the board resets.
   * A joining player is put on the team with fewer players; on a tie, teams
-    alternate starting with White.
+    alternate starting with White. A client that reconnects with the same
+    ?pid= keeps the team it had before.
   * At the start of every turn the side to move gets TURN_SECONDS. Every player
     on that team may submit one move (last submission wins). When the window
     closes, one submitted move is picked at random and played. If nobody on that
@@ -29,6 +30,8 @@ from game import MegaChess, to_rc
 TURN_SECONDS = float(os.environ.get("TURN_SECONDS", "8"))
 RESET_SECONDS = float(os.environ.get("RESET_SECONDS", "8"))
 MAX_NAME_LEN = 20
+MAX_PID_LEN = 64
+MAX_REMEMBERED_PIDS = 1000
 
 
 def clean_name(raw: Optional[str]) -> str:
@@ -56,6 +59,7 @@ class Room:
         self.last_move_by_id: Optional[str] = None
         self.last_move_same_ids: set[str] = set()  # submitters whose move was the one played
         self.reset_at: Optional[float] = None  # epoch seconds when the next game starts
+        self.team_by_pid: dict[str, str] = {}  # reconnects land on the same team
 
     # ---- players ----
     def _team_sizes(self) -> tuple[int, int]:
@@ -76,11 +80,16 @@ class Room:
             if name not in taken:
                 return name
 
-    def add_player(self, ws: Any, name: Optional[str]) -> Player:
-        color = self.next_team()
+    def add_player(self, ws: Any, name: Optional[str], client_id: Optional[str] = None) -> Player:
+        pid = " ".join((client_id or "").split())[:MAX_PID_LEN] or None
+        color = (self.team_by_pid.get(pid) if pid else None) or self.next_team()
         player = Player(uuid.uuid4().hex[:8], clean_name(name) or self.guest_name(), color, ws)
         self.players[player.id] = player
         self.last_join_color = color
+        if pid:
+            if pid not in self.team_by_pid and len(self.team_by_pid) >= MAX_REMEMBERED_PIDS:
+                self.team_by_pid.pop(next(iter(self.team_by_pid)))  # forget the oldest client
+            self.team_by_pid[pid] = color
         return player
 
     def remove_player(self, pid: str) -> None:
@@ -224,7 +233,11 @@ async def health() -> dict[str, Any]:
 @app.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket) -> None:
     await websocket.accept()
-    player = room.add_player(websocket, websocket.query_params.get("name"))
+    player = room.add_player(
+        websocket,
+        websocket.query_params.get("name"),
+        websocket.query_params.get("pid"),
+    )
     await room.broadcast()
     try:
         while True:
