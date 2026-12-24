@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Board from './Board';
+import { lastMoveLine } from './lastMove';
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'localhost:8080';
 
@@ -13,28 +14,6 @@ function wsUrl() {
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/**
- * Who got the move that was played:
- *   yours - the random pick landed on your submission (bold green)
- *   same  - someone else was picked, but they played the move you submitted (green)
- *   other - someone else's move was picked and it was not yours
- *   auto  - nobody submitted, a random legal move was played
- */
-function lastMoveLine(lm, you) {
-  if (!lm || !lm.san) return null;
-  if (!lm.by) {
-    return { kind: 'auto', text: `Last: ${lm.san} · nobody submitted, random move` };
-  }
-  if (lm.by_id === you.id) {
-    const others = lm.same_count - 1;
-    const shared = others > 0 ? ` (shared with ${others} other${others > 1 ? 's' : ''})` : '';
-    return { kind: 'yours', text: `Last: ${lm.san} · your move was chosen${shared}` };
-  }
-  if (lm.yours) {
-    return { kind: 'same', text: `Last: ${lm.san} · ${lm.by}'s move was chosen — same as yours` };
-  }
-  return { kind: 'other', text: `Last: ${lm.san} · ${lm.by}'s move was chosen` };
-}
 
 export default function App() {
   const [state, setState] = useState(null);
