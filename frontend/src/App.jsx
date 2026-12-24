@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import Board from './Board';
-import { applyPreview } from './movePreview';
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'localhost:8080';
 
@@ -12,11 +11,13 @@ function wsUrl() {
   return `${proto}://${host}/ws`;
 }
 
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
 export default function App() {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
   const [selected, setSelected] = useState(null);
-  const [pending, setPending] = useState(null); // move clicked this turn, previewed before the server echoes it
+  const [pending, setPending] = useState(null); // move clicked this turn, shown as a premove until the window closes
   const [now, setNow] = useState(Date.now());
   const wsRef = useRef(null);
 
@@ -38,7 +39,7 @@ export default function App() {
         if (msg.type === 'state') {
           setState(msg);
         } else if (msg.type === 'error') {
-          setPending(null); // rejected move: drop the optimistic preview
+          setPending(null); // rejected move: drop the premove highlight
         }
       };
       ws.onclose = () => {
@@ -60,7 +61,7 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  // A move landed: drop the selection and the local preview
+  // A move landed: drop the selection and the local premove
   const moveCount = state?.history?.length ?? 0;
   useEffect(() => {
     setSelected(null);
@@ -95,38 +96,51 @@ export default function App() {
       <div className="app">
         <div className="game">
           <div className="board placeholder" />
-          <div className="timebar" />
+          <div className="bottom">
+            <div className="track" />
+          </div>
         </div>
       </div>
     );
   }
 
-  // Your submitted move shows on the board right away
-  const preview = state.submitted ?? pending;
-  const board = preview ? applyPreview(state.board, preview.from, preview.to) : state.board;
-  const lastMove = preview ? { from: preview.from, to: preview.to } : state.last_move;
+  const premove = state.submitted ?? pending;
 
   const deadline = state.game_over ? state.reset_deadline ?? state.deadline : state.deadline;
   const totalMs = (state.game_over ? state.reset_seconds : state.turn_seconds) * 1000;
   const msLeft = Math.max(0, deadline - now);
   const pct = Math.max(0, Math.min(100, (msLeft / totalMs) * 100));
   const barColor = state.game_over ? '#d4a017' : state.turn === 'white' ? '#e8eaec' : '#798495';
+  const secondsLeft = (msLeft / 1000).toFixed(1);
+  const mine = state.you.color === state.turn;
+  const turnText = state.game_over
+    ? state.result
+    : mine
+      ? "It's YOUR turn"
+      : `It's ${cap(state.turn)}'s turn`;
 
   return (
     <div className="app">
       <div className="game" style={{ opacity: connected ? 1 : 0.4 }}>
         <Board
-          board={board}
+          board={state.board}
           flip={state.you.color === 'black'}
-          lastMove={lastMove}
+          lastMove={state.last_move}
+          premove={premove}
           checkSquare={state.check_square}
           selected={selected}
           targets={selected ? legal[`${selected[0]},${selected[1]}`] || [] : []}
           gameOver={state.game_over}
           onSquareClick={handleSquareClick}
         />
-        <div className="timebar">
-          <div className="timefill" style={{ width: `${pct}%`, background: barColor }} />
+        <div className="bottom">
+          <div className="timerhead">
+            <span className={`turntext ${mine && !state.game_over ? 'you' : ''}`}>{turnText}</span>
+            <span className="clock">{secondsLeft}s</span>
+          </div>
+          <div className="track">
+            <div className="timefill" style={{ width: `${pct}%`, background: barColor }} />
+          </div>
         </div>
       </div>
     </div>

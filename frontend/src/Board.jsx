@@ -8,6 +8,7 @@ export default function Board({
   board,
   flip,
   lastMove,
+  premove,
   checkSquare,
   selected,
   targets,
@@ -18,8 +19,6 @@ export default function Board({
     flip
       ? { x: (7 - col) * SQUARE, y: (7 - row) * SQUARE }
       : { x: col * SQUARE, y: row * SQUARE };
-
-  const isSame = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
 
   return (
     <svg
@@ -54,6 +53,21 @@ export default function Board({
                 width={SQUARE}
                 height={SQUARE}
                 fill="rgba(155, 199, 0, .41)"
+                style={{ pointerEvents: 'none' }}
+              />
+            ),
+        )}
+
+      {premove &&
+        [premove.from, premove.to].map(
+          (sq, i) =>
+            sq && (
+              <rect
+                key={`premove-${i}`}
+                {...toSvg(sq[0], sq[1])}
+                width={SQUARE}
+                height={SQUARE}
+                fill="rgba(20, 30, 85, .5)"
                 style={{ pointerEvents: 'none' }}
               />
             ),

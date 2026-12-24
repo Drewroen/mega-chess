@@ -28,7 +28,7 @@ body {
 }
 
 .game {
-  width: min(760px, calc(100vw - 32px), calc(100vh - 72px));
+  width: min(760px, calc(100vw - 32px), calc(100vh - 104px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -48,7 +48,32 @@ body {
   background: #1f1f1f;
 }
 
-.timebar {
+.bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timerhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 1rem;
+  color: #9a9a9a;
+}
+
+.turntext.you {
+  color: #c8e86a;
+  font-weight: 700;
+}
+
+.clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #cfcfcf;
+}
+
+.track {
   height: 10px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.07);
