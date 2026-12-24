@@ -28,7 +28,7 @@ body {
 }
 
 .game {
-  width: min(760px, calc(100vw - 32px), calc(100vh - 132px));
+  width: min(760px, calc(100vw - 32px), calc(100vh - 104px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -74,17 +74,24 @@ body {
 }
 
 .movetext {
-  font-size: 0.92rem;
-  color: #9a9a9a;
+  position: fixed;
+  left: 16px;
+  bottom: 14px;
+  max-width: 45vw;
+  font-size: 0.82rem;
+  color: #787878;
+  pointer-events: none;
+  animation: movetext-fade 8s ease-in-out forwards;
 }
 
-.movetext.yours {
-  color: #c8e86a;
-  font-weight: 700;
-}
-
-.movetext.same {
-  color: #c8e86a;
+@keyframes movetext-fade {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .track {

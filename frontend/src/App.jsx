@@ -141,12 +141,16 @@ export default function App() {
             <span className={`turntext ${mine && !state.game_over ? 'you' : ''}`}>{turnText}</span>
             <span className="clock">{secondsLeft}s</span>
           </div>
-          {lastLine && <div className={`movetext ${lastLine.kind}`}>{lastLine.text}</div>}
           <div className="track">
             <div className="timefill" style={{ width: `${pct}%`, background: barColor }} />
           </div>
         </div>
       </div>
+      {lastLine && (
+        <div key={moveCount} className="movetext">
+          {lastLine}
+        </div>
+      )}
     </div>
   );
 }
