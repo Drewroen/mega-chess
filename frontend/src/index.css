@@ -14,7 +14,8 @@ body {
   background: linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%);
   background-attachment: fixed;
   color: #e6e6e6;
-  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'SF Pro', sans-serif;
+  font-family: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'SF Pro', sans-serif;
+  font-weight: 300;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -64,12 +65,12 @@ body {
 
 .turntext.you {
   color: #c8e86a;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .clock {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 500;
   color: #cfcfcf;
 }
 
