@@ -8,15 +8,15 @@
 export function lastMoveLine(lm, you) {
   if (!lm || !lm.san) return null;
   if (!lm.by) {
-    return `Last: ${lm.san} · nobody submitted, random move`;
+    return `${lm.san} · nobody submitted, random move`;
   }
   if (lm.by_id === you.id) {
     const others = lm.same_count - 1;
     const shared = others > 0 ? ` (shared with ${others} other${others > 1 ? 's' : ''})` : '';
-    return `Last: ${lm.san} · your move was chosen${shared}`;
+    return `${lm.san} · your move was chosen${shared}`;
   }
   if (lm.yours) {
-    return `Last: ${lm.san} · ${lm.by}'s move was chosen (same as yours)`;
+    return `${lm.san} · ${lm.by}'s move was chosen (same as yours)`;
   }
-  return `Last: ${lm.san} · ${lm.by}'s move was chosen`;
+  return `${lm.san} · ${lm.by}'s move was chosen`;
 }

@@ -77,7 +77,7 @@ body {
   position: fixed;
   left: 16px;
   bottom: 14px;
-  max-width: 45vw;
+  white-space: nowrap;
   font-size: 0.82rem;
   color: #787878;
   pointer-events: none;
