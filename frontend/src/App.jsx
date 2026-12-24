@@ -3,20 +3,17 @@ import Board from './Board';
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'localhost:8080';
 
-function wsUrl(name) {
+function wsUrl() {
   const host = BACKEND.replace(/^https?:\/\//, '')
     .replace(/^wss?:\/\//, '')
     .replace(/\/$/, '');
   const proto = host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'ws' : 'wss';
-  return `${proto}://${host}/ws?name=${encodeURIComponent(name)}`;
+  return `${proto}://${host}/ws`;
 }
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default function App() {
-  const [phase, setPhase] = useState('landing');
-  const [nameInput, setNameInput] = useState('');
-  const [myName, setMyName] = useState('Guest');
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
@@ -26,11 +23,10 @@ export default function App() {
 
   // WebSocket with auto-reconnect
   useEffect(() => {
-    if (phase !== 'playing') return;
     let closed = false;
     let retry;
     const open = () => {
-      const ws = new WebSocket(wsUrl(myName));
+      const ws = new WebSocket(wsUrl());
       wsRef.current = ws;
       ws.onopen = () => {
         setConnected(true);
@@ -60,7 +56,7 @@ export default function App() {
       clearTimeout(retry);
       wsRef.current?.close();
     };
-  }, [phase, myName]);
+  }, []);
 
   // Countdown clock
   useEffect(() => {
@@ -102,41 +98,6 @@ export default function App() {
       setSelected(null);
     }
   };
-
-  if (phase === 'landing') {
-    return (
-      <div className="app">
-        <div className="landing">
-          <h1 className="title">Mega Chess</h1>
-          <p className="tagline">One board. Two teams. Five seconds.</p>
-          <form
-            className="join-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setMyName(nameInput.trim() || 'Guest');
-              setPhase('playing');
-            }}
-          >
-            <input
-              className="field"
-              placeholder="Your name"
-              maxLength={20}
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-            />
-            <button className="btn" type="submit">
-              Play
-            </button>
-          </form>
-          <p className="hint">
-            You are placed on White or Black automatically. Every player on the team to
-            move gets 5 seconds; one submitted move is picked at random. If nobody on
-            that team submits, a random legal move is played.
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   const msLeft = state ? Math.max(0, state.deadline - now) : 0;
   const turnTotal = (state?.turn_seconds ?? 5) * 1000;

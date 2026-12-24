@@ -27,12 +27,6 @@ body {
   box-sizing: border-box;
 }
 
-/* ---------- landing ---------- */
-.landing {
-  text-align: center;
-  max-width: 600px;
-}
-
 .title {
   margin: 0;
   font-size: clamp(2.6rem, 7vw, 4rem);
@@ -48,63 +42,6 @@ body {
 .title.small {
   font-size: 1.6rem;
   letter-spacing: -0.01em;
-}
-
-.tagline {
-  margin: 0.4rem 0 2rem;
-  font-size: 1.25rem;
-  font-weight: 300;
-  color: #8a8a8a;
-}
-
-.join-form {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
-.field {
-  background: #222;
-  border: 1px solid #3a3a3a;
-  border-radius: 50px;
-  color: #eee;
-  font-family: inherit;
-  font-size: 1.05rem;
-  padding: 0.95rem 1.4rem;
-  outline: none;
-  min-width: 220px;
-}
-
-.field:focus {
-  border-color: #6a6a6a;
-}
-
-.btn {
-  background: linear-gradient(135deg, #4a4a4a 0%, #6a6a6a 100%);
-  border: none;
-  border-radius: 50px;
-  box-shadow: 0 10px 25px rgba(74, 74, 74, 0.3);
-  color: #fff;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 1.15rem;
-  font-weight: 600;
-  padding: 1rem 3rem;
-  transition: transform 0.15s, box-shadow 0.15s;
-}
-
-.btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 15px 35px rgba(74, 74, 74, 0.4);
-}
-
-.hint {
-  margin: 2rem auto 0;
-  max-width: 480px;
-  color: #7a7a7a;
-  font-size: 0.9rem;
-  line-height: 1.5;
 }
 
 /* ---------- game layout ---------- */

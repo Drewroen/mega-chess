@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 
 import chess
 import pytest
@@ -25,6 +26,29 @@ class FakeWS:
 def join(room, name):
     ws = FakeWS()
     return room.add_player(ws, name), ws
+
+
+def test_anonymous_players_get_unique_guest_names():
+    room = Room()
+    players = [room.add_player(FakeWS(), None) for _ in range(5)]
+    names = [p.name for p in players]
+    assert all(re.fullmatch(r"Guest\d{6}", n) for n in names), names
+    assert len(set(names)) == 5
+
+
+def test_guest_names_avoid_taken_numbers(monkeypatch):
+    room = Room()
+    existing = room.add_player(FakeWS(), None)
+    # force a collision once, then expect a different unused number
+    room.players[existing.id].name = "Guest111111"
+    picks = iter([111111, 111111, 222222])
+    monkeypatch.setattr(main.random, "randint", lambda a, b: next(picks))
+    assert room.guest_name() == "Guest222222"
+
+
+def test_explicit_name_still_wins():
+    room = Room()
+    assert room.add_player(FakeWS(), "Alice").name == "Alice"
 
 
 def test_teams_fill_up_to_balance_and_alternate():

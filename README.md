@@ -4,6 +4,7 @@ One chess game runs at all times. Anyone who opens the site joins it.
 
 ## Rules
 
+- **No landing page.** Opening the site drops you straight into the game as `Guest000000`-style name.
 - **Teams.** A joining player goes to whichever team (White/Black) has fewer players; when the teams are tied, players alternate away from the last join.
 - **Turns.** Every turn the side to move gets a 5-second window. Each player on that team may submit one move, and can change it until the window closes.
 - **Resolution.** When the window closes, one submitted move is picked at random (uniformly among the players who submitted) and played.
@@ -20,7 +21,7 @@ Dockerfile  backend image for Fly.io
 fly.toml    Fly.io app config (one always-on shared-cpu-1x/256MB machine)
 ```
 
-## Wire protocol (`/ws?name=YourName`)
+## Wire protocol (`/ws`)
 
 Server sends `{"type":"state", ...}` on every change (join/leave, move submitted, move played, turn start):
 
@@ -32,6 +33,8 @@ Server sends `{"type":"state", ...}` on every change (join/leave, move submitted
 - `submission_counts`, `teams`, `deadline` (epoch ms), `turn_seconds`, `reset_deadline`
 
 Client sends `{"type":"move","from":[row,col],"to":[row,col]}`. Errors come back as `{"type":"error","message":"..."}`.
+
+Players connect with no name: the server assigns `Guest` + 6 random digits that no current player is using (pass `?name=...` to override, handy for tests).
 
 ## Local dev
 

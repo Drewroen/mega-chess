@@ -32,8 +32,7 @@ MAX_NAME_LEN = 20
 
 
 def clean_name(raw: Optional[str]) -> str:
-    name = " ".join((raw or "").split())[:MAX_NAME_LEN].strip()
-    return name or "Guest"
+    return " ".join((raw or "").split())[:MAX_NAME_LEN].strip()
 
 
 class Player:
@@ -67,9 +66,17 @@ class Room:
             return "white" if white < black else "black"
         return "white" if self.last_join_color == "black" else "black"
 
+    def guest_name(self) -> str:
+        """Guest + 6 random digits that no current player is using."""
+        taken = {p.name for p in self.players.values()}
+        while True:
+            name = f"Guest{random.randint(100000, 999999)}"
+            if name not in taken:
+                return name
+
     def add_player(self, ws: Any, name: Optional[str]) -> Player:
         color = self.next_team()
-        player = Player(uuid.uuid4().hex[:8], clean_name(name), color, ws)
+        player = Player(uuid.uuid4().hex[:8], clean_name(name) or self.guest_name(), color, ws)
         self.players[player.id] = player
         self.last_join_color = color
         return player
