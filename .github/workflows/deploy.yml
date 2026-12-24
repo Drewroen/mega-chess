@@ -65,3 +65,10 @@ jobs:
       - name: Deploy to Fly.io
         if: env.FLY_API_TOKEN != ''
         run: flyctl deploy --remote-only
+
+      - name: Ensure exactly one machine
+        if: env.FLY_API_TOKEN != ''
+        run: |
+          flyctl machine list
+          flyctl scale count 1 --yes
+          flyctl machine list
