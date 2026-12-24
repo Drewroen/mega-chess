@@ -125,7 +125,7 @@ def test_submitted_move_is_played():
     assert room.submissions == {}
 
 
-def test_random_legal_move_plays_when_nobody_submits():
+def test_engine_move_plays_when_nobody_submits():
     room = Room()
     join(room, "Alice")
     room.resolve_turn()
@@ -237,7 +237,7 @@ def test_game_loop_ends_game_and_resets():
     room.game.board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
     white, ws = join(room, "Alice")
     # nobody submits in this loop, so force the random pick to be the mate
-    room.game.random_legal_move = lambda: chess.Move.from_uci("a1a8")
+    room.game.auto_move = lambda: chess.Move.from_uci("a1a8")
 
     async def scenario():
         task = asyncio.create_task(room.run())
@@ -354,6 +354,23 @@ def test_premove_can_carry_a_promotion_choice():
     assert room.submissions == {black.id: ([6, 4], [7, 4], "bishop")}
     room.resolve_turn()
     assert room.game.moves[-1].startswith("e1=B")
+
+
+def test_engine_takes_a_free_queen_and_mates_in_one():
+    from engine import best_move
+
+    board = chess.Board("4k3/8/8/8/3q4/2P5/8/4K3 w - - 0 1")  # c3 pawn can take the d4 queen
+    assert board.san(best_move(board, noise=0)) == "cxd4"
+    board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
+    assert board.san(best_move(board, noise=0)) == "Ra8#"
+
+
+def test_auto_move_falls_back_to_any_legal_move_when_engine_has_none(monkeypatch):
+    room = Room()
+    join(room, "Alice")
+    monkeypatch.setattr("game.best_move", lambda board, **kw: None)
+    room.resolve_turn()  # engine said nothing: still plays a legal move
+    assert len(room.game.moves) == 1 and room.last_move_by is None
 
 
 def test_outcome_kinds():

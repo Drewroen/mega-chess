@@ -165,7 +165,7 @@ class Room:
             played = self.submissions[picker.id]
             self.last_move_same_ids = {p.id for p in submitters if self.submissions[p.id] == played}
         else:
-            move = self.game.random_legal_move()
+            move = self.game.auto_move()
             self.last_move_by = None
             self.last_move_by_id = None
             self.last_move_same_ids = set()

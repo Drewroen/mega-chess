@@ -1,6 +1,6 @@
 /**
  * One line about the move that was just played, from your point of view:
- *   auto  - nobody submitted, a random legal move was played
+ *   auto  - nobody submitted, the engine played a move
  *   yours - the random pick landed on your submission
  *   same  - someone else was picked, but they played the move you submitted
  *   other - someone else's move was picked and it was not yours
@@ -8,7 +8,7 @@
 export function lastMoveLine(lm, you) {
   if (!lm || !lm.san) return null;
   if (!lm.by) {
-    return `${lm.san} · nobody submitted, random move`;
+    return `${lm.san} · nobody submitted, engine move`;
   }
   if (lm.by_id === you.id) {
     const others = lm.same_count - 1;

@@ -12,6 +12,8 @@ from typing import Any, Optional
 
 import chess
 
+from engine import best_move
+
 PROMOTION_CHOICE = chess.QUEEN  # fallback when a promotion move arrives without a choice
 PROMOTION_BY_NAME = {
     "queen": chess.QUEEN,
@@ -121,6 +123,11 @@ class MegaChess:
 
     def random_legal_move(self) -> chess.Move:
         return random.choice(list(self.board.legal_moves))
+
+    def auto_move(self) -> chess.Move:
+        """Move for when nobody submitted: the small built-in engine (~500-700 Elo)."""
+        move = best_move(self.board)
+        return move if move is not None else self.random_legal_move()
 
     def apply(self, move: chess.Move) -> str:
         san = self.board.san(move)
