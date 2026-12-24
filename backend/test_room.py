@@ -109,6 +109,47 @@ def test_random_pick_among_submitters(monkeypatch):
     assert room.game.board.piece_at(chess.E4) is None
 
 
+def test_last_move_flags_same_move_submitters(monkeypatch):
+    room = Room()
+    a, _ = join(room, "A")  # white
+    b = room.add_player(FakeWS(), "B")  # black
+    c = room.add_player(FakeWS(), "C")  # white
+    room.submit_move(a, E2, E4)
+    room.submit_move(c, E2, E4)  # picked the same move
+    monkeypatch.setattr(main.random, "choice", lambda seq: seq[0])
+    room.resolve_turn()
+    sa = room.snapshot(a)["last_move"]
+    sb = room.snapshot(b)["last_move"]
+    sc = room.snapshot(c)["last_move"]
+    assert sa["by"] == "A" and sa["by_id"] == a.id
+    assert sa["same_count"] == 2 and sa["yours"] is True
+    assert sc["by"] == "A" and sc["yours"] is True
+    assert sb["yours"] is False and sb["same_count"] == 2
+
+
+def test_last_move_flags_other_players_pick(monkeypatch):
+    room = Room()
+    a, _ = join(room, "A")
+    room.add_player(FakeWS(), "B")
+    c = room.add_player(FakeWS(), "C")
+    room.submit_move(a, E2, E4)
+    room.submit_move(c, D2, D4)
+    monkeypatch.setattr(main.random, "choice", lambda seq: seq[-1])  # C's move wins
+    room.resolve_turn()
+    sa = room.snapshot(a)["last_move"]
+    sc = room.snapshot(c)["last_move"]
+    assert sc["by"] == "C" and sc["by_id"] == c.id and sc["yours"] is True and sc["same_count"] == 1
+    assert sa["by"] == "C" and sa["yours"] is False and sa["same_count"] == 1
+
+
+def test_last_move_is_anonymous_when_auto_played():
+    room = Room()
+    join(room, "A")
+    room.resolve_turn()
+    lm = room.snapshot(room.players[next(iter(room.players))])["last_move"]
+    assert lm["by"] is None and lm["by_id"] is None and lm["same_count"] == 0 and lm["yours"] is False
+
+
 def test_snapshot_personalization():
     room = Room()
     white, _ = join(room, "White")

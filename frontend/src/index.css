@@ -28,7 +28,7 @@ body {
 }
 
 .game {
-  width: min(760px, calc(100vw - 32px), calc(100vh - 104px));
+  width: min(760px, calc(100vw - 32px), calc(100vh - 132px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -71,6 +71,20 @@ body {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: #cfcfcf;
+}
+
+.movetext {
+  font-size: 0.92rem;
+  color: #9a9a9a;
+}
+
+.movetext.yours {
+  color: #c8e86a;
+  font-weight: 700;
+}
+
+.movetext.same {
+  color: #c8e86a;
 }
 
 .track {

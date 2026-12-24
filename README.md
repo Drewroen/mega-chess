@@ -6,7 +6,7 @@ One chess game runs at all times. Anyone who opens the site joins it.
 
 - **No landing page.** Opening the site drops you straight into the game as `Guest000000`-style name.
 - **Teams.** A joining player goes to whichever team (White/Black) has fewer players; when the teams are tied, players alternate away from the last join.
-- **Turns.** Every turn the side to move gets a 5-second window. Each player on that team may submit one move, and can change it until the window closes.
+- **Turns.** Every turn the side to move gets an 8-second window. Each player on that team may submit one move, and can change it until the window closes.
 - **Resolution.** When the window closes, one submitted move is picked at random (uniformly among the players who submitted) and played.
 - **Nobody submitted** (or the team is empty): a random legal move is played, so the game never stalls.
 - **Basic chess** otherwise: full legal-move rules (castling, en passant, check/checkmate/stalemate/draws) via `python-chess`. Pawns auto-promote to a queen.
@@ -27,7 +27,8 @@ Server sends `{"type":"state", ...}` on every change (join/leave, move submitted
 
 - `you`: `{id, name, color}`
 - `board`: 8x8 matrix, `row 0 = rank 8`, `col 0 = file a`; entries `{type, color}` or `null`
-- `turn`, `in_check`, `check_square`, `last_move`, `history` (SAN), `game_over`, `result`
+- `turn`, `in_check`, `check_square`, `history` (SAN), `game_over`, `result`
+- `last_move`: `{from, to, san, by, by_id, same_count, yours}` — `by`/`by_id` is the randomly picked submitter (`null` if nobody submitted), `same_count` is how many players submitted that exact move, `yours` says whether it was your move too
 - `legal_moves`: `{"row,col": [[row,col], ...]}` — only populated when it is your team's turn
 - `submitted`: your own pending move `{from, to}` or `null`
 - `submission_counts`, `teams`, `deadline` (epoch ms), `turn_seconds`, `reset_deadline`
@@ -48,7 +49,7 @@ cd frontend && npm install && npm run dev
 
 Tests: `cd backend && uv run pytest`
 
-Useful env vars: `TURN_SECONDS` (default 5), `RESET_SECONDS` (default 8).
+Useful env vars: `TURN_SECONDS` (default 8), `RESET_SECONDS` (default 8).
 
 ## Deploy
 

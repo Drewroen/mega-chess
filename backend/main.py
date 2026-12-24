@@ -26,7 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from game import MegaChess, to_rc
 
-TURN_SECONDS = float(os.environ.get("TURN_SECONDS", "5"))
+TURN_SECONDS = float(os.environ.get("TURN_SECONDS", "8"))
 RESET_SECONDS = float(os.environ.get("RESET_SECONDS", "8"))
 MAX_NAME_LEN = 20
 
@@ -53,6 +53,8 @@ class Room:
         self.last_join_color = "black"  # ties alternate away from whoever joined last
         self.deadline = time.time() + turn_seconds
         self.last_move_by: Optional[str] = None  # player name, or None for an auto move
+        self.last_move_by_id: Optional[str] = None
+        self.last_move_same_ids: set[str] = set()  # submitters whose move was the one played
         self.reset_at: Optional[float] = None  # epoch seconds when the next game starts
 
     # ---- players ----
@@ -105,9 +107,14 @@ class Room:
             from_rc, to_rc = self.submissions[picker.id]
             move = self.game.resolve(from_rc, to_rc)
             self.last_move_by = picker.name
+            self.last_move_by_id = picker.id
+            played = self.submissions[picker.id]
+            self.last_move_same_ids = {p.id for p in submitters if self.submissions[p.id] == played}
         else:
             move = self.game.random_legal_move()
             self.last_move_by = None
+            self.last_move_by_id = None
+            self.last_move_same_ids = set()
         assert move is not None
         self.game.apply(move)
         self.submissions = {}
@@ -123,6 +130,9 @@ class Room:
                 "to": list(to_rc(g.last_move.to_square)),
                 "san": g.moves[-1] if g.moves else None,
                 "by": self.last_move_by,
+                "by_id": self.last_move_by_id,
+                "same_count": len(self.last_move_same_ids),
+                "yours": player.id in self.last_move_same_ids,
             }
         my_turn = player.color == g.turn and not g.is_over()
         return {
@@ -177,6 +187,8 @@ class Room:
                 await asyncio.sleep(self.reset_seconds)
                 self.game = MegaChess()
                 self.last_move_by = None
+                self.last_move_by_id = None
+                self.last_move_same_ids = set()
                 self.reset_at = None
 
 

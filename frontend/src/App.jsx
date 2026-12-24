@@ -13,6 +13,29 @@ function wsUrl() {
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * Who got the move that was played:
+ *   yours - the random pick landed on your submission (bold green)
+ *   same  - someone else was picked, but they played the move you submitted (green)
+ *   other - someone else's move was picked and it was not yours
+ *   auto  - nobody submitted, a random legal move was played
+ */
+function lastMoveLine(lm, you) {
+  if (!lm || !lm.san) return null;
+  if (!lm.by) {
+    return { kind: 'auto', text: `Last: ${lm.san} · nobody submitted, random move` };
+  }
+  if (lm.by_id === you.id) {
+    const others = lm.same_count - 1;
+    const shared = others > 0 ? ` (shared with ${others} other${others > 1 ? 's' : ''})` : '';
+    return { kind: 'yours', text: `Last: ${lm.san} · your move was chosen${shared}` };
+  }
+  if (lm.yours) {
+    return { kind: 'same', text: `Last: ${lm.san} · ${lm.by}'s move was chosen — same as yours` };
+  }
+  return { kind: 'other', text: `Last: ${lm.san} · ${lm.by}'s move was chosen` };
+}
+
 export default function App() {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
@@ -118,6 +141,7 @@ export default function App() {
     : mine
       ? "It's YOUR turn"
       : `It's ${cap(state.turn)}'s turn`;
+  const lastLine = lastMoveLine(state.last_move, state.you);
 
   return (
     <div className="app">
@@ -138,6 +162,7 @@ export default function App() {
             <span className={`turntext ${mine && !state.game_over ? 'you' : ''}`}>{turnText}</span>
             <span className="clock">{secondsLeft}s</span>
           </div>
+          {lastLine && <div className={`movetext ${lastLine.kind}`}>{lastLine.text}</div>}
           <div className="track">
             <div className="timefill" style={{ width: `${pct}%`, background: barColor }} />
           </div>
