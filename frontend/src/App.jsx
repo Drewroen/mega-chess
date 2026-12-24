@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Board from './Board';
+import { applyPreview } from './movePreview';
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'localhost:8080';
 
@@ -11,13 +12,11 @@ function wsUrl() {
   return `${proto}://${host}/ws`;
 }
 
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
 export default function App() {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
-  const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
+  const [pending, setPending] = useState(null); // move clicked this turn, previewed before the server echoes it
   const [now, setNow] = useState(Date.now());
   const wsRef = useRef(null);
 
@@ -28,10 +27,7 @@ export default function App() {
     const open = () => {
       const ws = new WebSocket(wsUrl());
       wsRef.current = ws;
-      ws.onopen = () => {
-        setConnected(true);
-        setError('');
-      };
+      ws.onopen = () => setConnected(true);
       ws.onmessage = (ev) => {
         let msg;
         try {
@@ -42,7 +38,7 @@ export default function App() {
         if (msg.type === 'state') {
           setState(msg);
         } else if (msg.type === 'error') {
-          setError(msg.message);
+          setPending(null); // rejected move: drop the optimistic preview
         }
       };
       ws.onclose = () => {
@@ -64,21 +60,14 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  // Clear transient errors
-  useEffect(() => {
-    if (!error) return;
-    const t = setTimeout(() => setError(''), 3500);
-    return () => clearTimeout(t);
-  }, [error]);
-
-  // Clear selection whenever a move lands
+  // A move landed: drop the selection and the local preview
   const moveCount = state?.history?.length ?? 0;
   useEffect(() => {
     setSelected(null);
+    setPending(null);
   }, [moveCount]);
 
-  const myTurn =
-    !!state && !state.game_over && state.you.color === state.turn && connected;
+  const myTurn = !!state && !state.game_over && state.you.color === state.turn && connected;
   const legal = state?.legal_moves ?? {};
 
   const handleSquareClick = (r, c) => {
@@ -86,7 +75,9 @@ export default function App() {
     if (selected) {
       const targets = legal[`${selected[0]},${selected[1]}`] || [];
       if (targets.some(([tr, tc]) => tr === r && tc === c)) {
-        wsRef.current?.send(JSON.stringify({ type: 'move', from: selected, to: [r, c] }));
+        const move = { from: selected, to: [r, c] };
+        setPending(move);
+        wsRef.current?.send(JSON.stringify({ type: 'move', ...move }));
         setSelected(null);
         return;
       }
@@ -99,136 +90,45 @@ export default function App() {
     }
   };
 
-  const msLeft = state ? Math.max(0, state.deadline - now) : 0;
-  const turnTotal = (state?.turn_seconds ?? 5) * 1000;
-  const pct = Math.max(0, Math.min(100, (msLeft / turnTotal) * 100));
-  const secondsLeft = (msLeft / 1000).toFixed(1);
-  const flip = state?.you.color === 'black';
-  const myColor = state?.you.color;
-  const targets = selected ? legal[`${selected[0]},${selected[1]}`] || [] : [];
+  if (!state) {
+    return (
+      <div className="app">
+        <div className="game">
+          <div className="board placeholder" />
+          <div className="timebar" />
+        </div>
+      </div>
+    );
+  }
+
+  // Your submitted move shows on the board right away
+  const preview = state.submitted ?? pending;
+  const board = preview ? applyPreview(state.board, preview.from, preview.to) : state.board;
+  const lastMove = preview ? { from: preview.from, to: preview.to } : state.last_move;
+
+  const deadline = state.game_over ? state.reset_deadline ?? state.deadline : state.deadline;
+  const totalMs = (state.game_over ? state.reset_seconds : state.turn_seconds) * 1000;
+  const msLeft = Math.max(0, deadline - now);
+  const pct = Math.max(0, Math.min(100, (msLeft / totalMs) * 100));
+  const barColor = state.game_over ? '#d4a017' : state.turn === 'white' ? '#e8eaec' : '#798495';
 
   return (
     <div className="app">
-      <div className="game">
-        <div className="board-wrap">
-          {state ? (
-            <Board
-              board={state.board}
-              flip={flip}
-              lastMove={state.last_move}
-              checkSquare={state.check_square}
-              selected={selected}
-              targets={targets}
-              submitted={state.submitted}
-              gameOver={state.game_over}
-              onSquareClick={handleSquareClick}
-            />
-          ) : (
-            <div className="board placeholder">Connecting…</div>
-          )}
-
-          {state?.game_over && (
-            <div className="banner">
-              <div className="banner-result">{state.result}</div>
-              <div className="banner-sub">
-                New game in{' '}
-                {Math.max(0, Math.ceil(((state.reset_deadline ?? now) - now) / 1000))}s
-              </div>
-            </div>
-          )}
+      <div className="game" style={{ opacity: connected ? 1 : 0.4 }}>
+        <Board
+          board={board}
+          flip={state.you.color === 'black'}
+          lastMove={lastMove}
+          checkSquare={state.check_square}
+          selected={selected}
+          targets={selected ? legal[`${selected[0]},${selected[1]}`] || [] : []}
+          gameOver={state.game_over}
+          onSquareClick={handleSquareClick}
+        />
+        <div className="timebar">
+          <div className="timefill" style={{ width: `${pct}%`, background: barColor }} />
         </div>
-
-        <aside className="panel">
-          <h1 className="title small">Mega Chess</h1>
-
-          {state && (
-            <div className="badge">
-              You are <span className={`chip ${myColor}`} />{' '}
-              <strong>{cap(myColor)}</strong> — {state.you.name}
-            </div>
-          )}
-
-          {state && (
-            <div className={`card ${state.turn === 'white' ? 'active' : ''}`}>
-              <h2>
-                <span className="dot white" /> White ({state.teams.white.length})
-              </h2>
-              <Roster team={state.teams.white} me={state.you.id} />
-            </div>
-          )}
-          {state && (
-            <div className={`card ${state.turn === 'black' ? 'active' : ''}`}>
-              <h2>
-                <span className="dot black" /> Black ({state.teams.black.length})
-              </h2>
-              <Roster team={state.teams.black} me={state.you.id} />
-            </div>
-          )}
-
-          {state && !state.game_over && (
-            <div className="card">
-              <div className="turnline">
-                <h2>{cap(state.turn)} to move</h2>
-                <span className="clock">{secondsLeft}s</span>
-              </div>
-              <div className="timer">
-                <div style={{ width: `${pct}%` }} />
-              </div>
-              <p className={`status ${myTurn ? 'my-turn' : ''}`}>
-                {myTurn
-                  ? state.submitted
-                    ? 'Move submitted — you can change it until the timer runs out.'
-                    : 'Your team moves! Click a piece, then a destination.'
-                  : `Waiting on ${cap(state.turn)}.`}
-                {myTurn && ` ${state.submission_counts[state.turn]} submitted.`}
-              </p>
-            </div>
-          )}
-
-          {state?.last_move && (
-            <div className="card">
-              <h2>Last move</h2>
-              <div className="lastmove">
-                <strong>{state.last_move.san}</strong>
-                {' · '}
-                {state.last_move.by
-                  ? `${state.last_move.by} (random pick)`
-                  : 'random legal move (nobody submitted)'}
-              </div>
-            </div>
-          )}
-
-          {state && state.history.length > 0 && (
-            <div className="card">
-              <h2>Moves</h2>
-              <div className="history">
-                {state.history.map((san, i) => (
-                  <span key={i}>
-                    {i % 2 === 0 && <span className="num">{i / 2 + 1}.</span>} {san}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {!connected && <div className="conn">Disconnected — reconnecting…</div>}
-          {error && <div className="error">{error}</div>}
-        </aside>
       </div>
     </div>
-  );
-}
-
-function Roster({ team, me }) {
-  if (team.length === 0) return <div className="empty">No players</div>;
-  return (
-    <ul className="roster">
-      {team.map((p) => (
-        <li key={p.id} className={p.id === me ? 'you' : ''}>
-          {p.name}
-          {p.id === me ? ' (you)' : ''}
-        </li>
-      ))}
-    </ul>
   );
 }

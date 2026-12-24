@@ -11,7 +11,6 @@ export default function Board({
   checkSquare,
   selected,
   targets,
-  submitted,
   gameOver,
   onSquareClick,
 }) {
@@ -55,21 +54,6 @@ export default function Board({
                 width={SQUARE}
                 height={SQUARE}
                 fill="rgba(155, 199, 0, .41)"
-                style={{ pointerEvents: 'none' }}
-              />
-            ),
-        )}
-
-      {submitted &&
-        [submitted.from, submitted.to].map(
-          (sq, i) =>
-            sq && (
-              <rect
-                key={`sub-${i}`}
-                {...toSvg(sq[0], sq[1])}
-                width={SQUARE}
-                height={SQUARE}
-                fill="rgba(212, 160, 23, .45)"
                 style={{ pointerEvents: 'none' }}
               />
             ),
