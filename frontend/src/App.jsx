@@ -33,13 +33,14 @@ function wsUrl() {
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-
 export default function App() {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // move clicked this turn, shown as a premove until the window closes
   const [now, setNow] = useState(Date.now());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const wsRef = useRef(null);
 
   // WebSocket with auto-reconnect
@@ -112,6 +113,14 @@ export default function App() {
     }
   };
 
+  const saveName = (e) => {
+    e.preventDefault();
+    const name = nameDraft.trim();
+    if (!name) return;
+    wsRef.current?.send(JSON.stringify({ type: 'set_name', name }));
+    setSettingsOpen(false);
+  };
+
   if (!state) {
     return (
       <div className="app">
@@ -140,10 +149,40 @@ export default function App() {
       ? "It's YOUR turn"
       : `It's ${cap(state.turn)}'s turn`;
   const lastLine = lastMoveLine(state.last_move, state.you);
+  // Teams sitting at the top and bottom of the (possibly flipped) board
+  const topTeam = state.you.color === 'white' ? 'black' : 'white';
+  const topCount = state.teams[topTeam].length;
+  const bottomCount = state.teams[state.you.color].length;
+  const playersLabel = (n) => `${n} player${n === 1 ? '' : 's'}`;
 
   return (
     <div className="app">
+      <button
+        className="settings"
+        aria-label="Settings"
+        onClick={() => {
+          setNameDraft(state.you.name);
+          setSettingsOpen(true);
+        }}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+
       <div className="game" style={{ opacity: connected ? 1 : 0.4 }}>
+        <div className="teamcount">{playersLabel(topCount)}</div>
         <Board
           board={state.board}
           flip={state.you.color === 'black'}
@@ -155,6 +194,7 @@ export default function App() {
           gameOver={state.game_over}
           onSquareClick={handleSquareClick}
         />
+        <div className="teamcount">{playersLabel(bottomCount)}</div>
         <div className="bottom">
           <div className="timerhead">
             <span className={`turntext ${mine && !state.game_over ? 'you' : ''}`}>{turnText}</span>
@@ -168,6 +208,29 @@ export default function App() {
       {lastLine && (
         <div key={moveCount} className="movetext">
           {lastLine}
+        </div>
+      )}
+
+      {settingsOpen && (
+        <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={saveName}>
+            <h2>Display name</h2>
+            <input
+              autoFocus
+              maxLength={20}
+              placeholder="Your name"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+            />
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost" onClick={() => setSettingsOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn-primary" disabled={!nameDraft.trim()}>
+                Save
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

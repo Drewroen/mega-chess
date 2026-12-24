@@ -40,6 +40,31 @@ def test_reconnecting_client_keeps_its_team():
     assert room.add_player(FakeWS(), None, "cli-1").color == "white"
 
 
+def test_set_name_updates_player_and_is_remembered():
+    room = Room()
+    a = room.add_player(FakeWS(), None, "cli-1")
+    old = a.name
+    room.set_name(a, "  Drew  ")
+    assert a.name == "Drew"
+    assert room.snapshot(a)["you"]["name"] == "Drew"
+    assert room.identities["cli-1"] == {"color": "white", "name": "Drew"}
+    # reconnect with the same client id: same team and same name
+    room.remove_player(a.id)
+    back = room.add_player(FakeWS(), None, "cli-1")
+    assert back.color == "white" and back.name == "Drew" and back.name != old
+    with pytest.raises(ValueError):
+        room.set_name(a, "   ")
+    assert a.name == "Drew"
+
+
+def test_explicit_name_param_overrides_remembered_name():
+    room = Room()
+    a = room.add_player(FakeWS(), None, "cli-1")
+    room.set_name(a, "Drew")
+    room.remove_player(a.id)
+    assert room.add_player(FakeWS(), "Alice", "cli-1").name == "Alice"
+
+
 def test_unknown_client_id_is_balanced_normally():
     room = Room()
     assert room.add_player(FakeWS(), None, "cli-1").color == "white"
@@ -53,7 +78,7 @@ def test_team_memory_is_bounded(monkeypatch):
     room.add_player(FakeWS(), None, "a")
     room.add_player(FakeWS(), None, "b")
     room.add_player(FakeWS(), None, "c")
-    assert list(room.team_by_pid) == ["b", "c"]
+    assert list(room.identities) == ["b", "c"]
 
 
 def test_anonymous_players_get_unique_guest_names():

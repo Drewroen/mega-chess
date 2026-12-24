@@ -33,9 +33,9 @@ Server sends `{"type":"state", ...}` on every change (join/leave, move submitted
 - `submitted`: your own pending move `{from, to}` or `null`
 - `submission_counts`, `teams`, `deadline` (epoch ms), `turn_seconds`, `reset_deadline`
 
-Client sends `{"type":"move","from":[row,col],"to":[row,col]}`. Errors come back as `{"type":"error","message":"..."}`.
+Client sends `{"type":"move","from":[row,col],"to":[row,col]}` or `{"type":"set_name","name":"..."}` (max 20 chars, remembered per pid). Errors come back as `{"type":"error","message":"..."}`.
 
-Players connect with no name: the server assigns `Guest` + 6 random digits that no current player is using (pass `?name=...` to override, handy for tests). The web client sends a stable `?pid=` (kept in localStorage) and the server remembers which team that id joined, so a disconnected player who reconnects lands back on the same team; ids without a remembered team are balanced normally.
+Players connect with no name: the server assigns `Guest` + 6 random digits that no current player is using (pass `?name=...` to override, handy for tests). The web client sends a stable `?pid=` (kept in localStorage) and the server remembers that id's team and display name, so a disconnected player who reconnects lands back on the same team with the same name; unknown ids are balanced normally.
 
 ## Local dev
 

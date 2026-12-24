@@ -39,11 +39,12 @@ def clean_name(raw: Optional[str]) -> str:
 
 
 class Player:
-    def __init__(self, pid: str, name: str, color: str, ws: Any) -> None:
+    def __init__(self, pid: str, name: str, color: str, ws: Any, client_id: Optional[str] = None) -> None:
         self.id = pid
         self.name = name
         self.color = color  # "white" | "black"
         self.ws = ws
+        self.client_id = client_id  # stable ?pid= from the browser, if any
 
 
 class Room:
@@ -59,7 +60,7 @@ class Room:
         self.last_move_by_id: Optional[str] = None
         self.last_move_same_ids: set[str] = set()  # submitters whose move was the one played
         self.reset_at: Optional[float] = None  # epoch seconds when the next game starts
-        self.team_by_pid: dict[str, str] = {}  # reconnects land on the same team
+        self.identities: dict[str, dict[str, str]] = {}  # ?pid= -> {color, name} kept across reconnects
 
     # ---- players ----
     def _team_sizes(self) -> tuple[int, int]:
@@ -82,15 +83,28 @@ class Room:
 
     def add_player(self, ws: Any, name: Optional[str], client_id: Optional[str] = None) -> Player:
         pid = " ".join((client_id or "").split())[:MAX_PID_LEN] or None
-        color = (self.team_by_pid.get(pid) if pid else None) or self.next_team()
-        player = Player(uuid.uuid4().hex[:8], clean_name(name) or self.guest_name(), color, ws)
+        known = self.identities.get(pid, {}) if pid else {}
+        color = known.get("color") or self.next_team()
+        display = clean_name(name) or known.get("name") or self.guest_name()
+        player = Player(uuid.uuid4().hex[:8], display, color, ws, pid)
         self.players[player.id] = player
         self.last_join_color = color
         if pid:
-            if pid not in self.team_by_pid and len(self.team_by_pid) >= MAX_REMEMBERED_PIDS:
-                self.team_by_pid.pop(next(iter(self.team_by_pid)))  # forget the oldest client
-            self.team_by_pid[pid] = color
+            self._remember(pid, color=color, name=display)
         return player
+
+    def _remember(self, pid: str, **fields: str) -> None:
+        if pid not in self.identities and len(self.identities) >= MAX_REMEMBERED_PIDS:
+            self.identities.pop(next(iter(self.identities)))  # forget the oldest client
+        self.identities.setdefault(pid, {}).update(fields)
+
+    def set_name(self, player: Player, raw_name: Optional[str]) -> None:
+        name = clean_name(raw_name)
+        if not name:
+            raise ValueError("Pick a name with at least one character.")
+        player.name = name
+        if player.client_id:
+            self._remember(player.client_id, name=name)
 
     def remove_player(self, pid: str) -> None:
         self.players.pop(pid, None)
@@ -246,7 +260,17 @@ async def ws_endpoint(websocket: WebSocket) -> None:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(msg, dict) or msg.get("type") != "move":
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("type") == "set_name":
+                try:
+                    room.set_name(player, msg.get("name"))
+                except ValueError as exc:
+                    await websocket.send_text(json.dumps({"type": "error", "message": str(exc)}))
+                else:
+                    await room.broadcast()
+                continue
+            if msg.get("type") != "move":
                 continue
             try:
                 from_rc = [int(v) for v in msg["from"]]
