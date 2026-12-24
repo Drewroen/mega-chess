@@ -12,7 +12,13 @@ from typing import Any, Optional
 
 import chess
 
-PROMOTION_CHOICE = chess.QUEEN  # promotions auto-queen (no picker UI)
+PROMOTION_CHOICE = chess.QUEEN  # fallback when a promotion move arrives without a choice
+PROMOTION_BY_NAME = {
+    "queen": chess.QUEEN,
+    "rook": chess.ROOK,
+    "bishop": chess.BISHOP,
+    "knight": chess.KNIGHT,
+}
 
 
 def to_rc(square: chess.Square) -> tuple[int, int]:
@@ -36,6 +42,19 @@ class MegaChess:
 
     def is_over(self) -> bool:
         return self.board.is_game_over(claim_draw=True)
+
+    def outcome(self) -> Optional[dict[str, Optional[str]]]:
+        """{"kind": "win"|"stalemate"|"draw", "winner": "white"|"black"|None} once the game is over."""
+        if not self.board.is_game_over(claim_draw=True):
+            return None
+        o = self.board.outcome(claim_draw=True)
+        if o is None:
+            return None
+        if o.winner is not None:
+            return {"kind": "win", "winner": "white" if o.winner == chess.WHITE else "black"}
+        if o.termination == chess.Termination.STALEMATE:
+            return {"kind": "stalemate", "winner": None}
+        return {"kind": "draw", "winner": None}
 
     def result_text(self) -> Optional[str]:
         outcome = self.board.outcome(claim_draw=True)
@@ -80,14 +99,22 @@ class MegaChess:
                 targets.append([tr, tc])
         return out
 
-    def resolve(self, from_rc: list[int], to_rc_: list[int]) -> Optional[chess.Move]:
-        """Return the legal move matching this from/to pair, or None."""
+    def resolve(
+        self, from_rc: list[int], to_rc_: list[int], promotion: Optional[str] = None
+    ) -> Optional[chess.Move]:
+        """Return the legal move matching this from/to pair, or None.
+
+        `promotion` is a piece name (queen/rook/bishop/knight); a promotion move
+        that arrives without one falls back to a queen.
+        """
         frm = to_square(*from_rc)
         to = to_square(*to_rc_)
         plain = chess.Move(frm, to)
         if plain in self.board.legal_moves:
             return plain
-        promoted = chess.Move(frm, to, promotion=PROMOTION_CHOICE)
+        if promotion is not None and promotion not in PROMOTION_BY_NAME:
+            return None
+        promoted = chess.Move(frm, to, promotion=PROMOTION_BY_NAME.get(promotion or "", PROMOTION_CHOICE))
         if promoted in self.board.legal_moves:
             return promoted
         return None

@@ -213,7 +213,7 @@ def test_snapshot_personalization():
     assert w_state["you"]["color"] == "white"
     assert "6,4" in w_state["legal_moves"]  # white sees its own moves
     assert b_state["legal_moves"] == {}  # black is not on move
-    assert w_state["submitted"] == {"from": E2, "to": E4}
+    assert w_state["submitted"] == {"from": E2, "to": E4, "promotion": None}
     assert b_state["submitted"] is None
     assert w_state["submission_counts"] == {"white": 1, "black": 0}
     assert w_state["board"][0][0] == {"type": "rook", "color": "black"}
@@ -281,7 +281,7 @@ def test_premove_needs_the_waiting_side_and_a_possible_move():
     with pytest.raises(ValueError):
         room.set_premove(black, E7, [4, 4])  # e7 to e4 is not pseudo-legal
     room.set_premove(black, E7, E5)
-    assert room.snapshot(black)["premove"] == {"from": E7, "to": E5}
+    assert room.snapshot(black)["premove"] == {"from": E7, "to": E5, "promotion": None}
     assert room.snapshot(white)["premove"] is None
 
 
@@ -302,9 +302,9 @@ def test_legal_premove_becomes_a_submission_when_the_turn_starts():
     room.resolve_turn()
     assert room.game.turn == "black"
     room.apply_premoves()
-    assert room.submissions == {black.id: (E7, E5)}
+    assert room.submissions == {black.id: (E7, E5, None)}
     assert room.premoves == {}
-    assert room.snapshot(black)["submitted"] == {"from": E7, "to": E5}
+    assert room.snapshot(black)["submitted"] == {"from": E7, "to": E5, "promotion": None}
 
 
 def test_premove_invalidated_by_the_opponents_move_is_dropped():
@@ -319,6 +319,55 @@ def test_premove_invalidated_by_the_opponents_move_is_dropped():
     assert room.submissions == {}  # e4 does not answer the check, so it is dropped
     assert room.premoves == {}
     assert room.snapshot(white)["submitted"] is None
+
+
+def test_promotion_choice_is_used_when_the_move_is_played(monkeypatch):
+    room = Room()
+    room.game.board = chess.Board("7k/4P3/8/8/8/8/8/4K3 w - - 0 1")  # white pawn on e7
+    white, _ = join(room, "W")
+    room.submit_move(white, [1, 4], [0, 4], "knight")  # e8=N
+    assert room.snapshot(white)["submitted"] == {"from": [1, 4], "to": [0, 4], "promotion": "knight"}
+    room.resolve_turn()
+    assert room.game.moves[-1] == "e8=N"
+    with pytest.raises(ValueError):
+        room.submit_move(white, [1, 4], [0, 4], "dragon")  # unknown piece name
+
+
+def test_promotion_without_a_choice_still_queens():
+    room = Room()
+    room.game.board = chess.Board("7k/4P3/8/8/8/8/8/4K3 w - - 0 1")
+    white, _ = join(room, "W")
+    room.submit_move(white, [1, 4], [0, 4])  # no promotion field
+    room.resolve_turn()
+    assert room.game.moves[-1] == "e8=Q+"
+
+
+def test_premove_can_carry_a_promotion_choice():
+    room = Room()
+    room.game.board = chess.Board("4k3/8/8/8/8/3K4/4p3/8 w - - 0 1")  # black pawn on e2, white to move
+    white, _ = join(room, "W")
+    black = room.add_player(FakeWS(), "B")
+    room.set_premove(black, [6, 4], [7, 4], "bishop")  # e1=B, queued while White is on move
+    room.submit_move(white, [5, 3], [6, 3])  # Kd2
+    room.resolve_turn()
+    room.apply_premoves()
+    assert room.submissions == {black.id: ([6, 4], [7, 4], "bishop")}
+    room.resolve_turn()
+    assert room.game.moves[-1].startswith("e1=B")
+
+
+def test_outcome_kinds():
+    from game import MegaChess
+
+    g = MegaChess()
+    assert g.outcome() is None
+    g.board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
+    g.apply(g.resolve([7, 0], [0, 0]))  # Ra8#
+    assert g.outcome() == {"kind": "win", "winner": "white"}
+    g.board = chess.Board("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")
+    assert g.outcome() == {"kind": "stalemate", "winner": None}
+    g.board = chess.Board("7k/8/8/8/8/8/8/4K3 w - - 0 1")
+    assert g.outcome() == {"kind": "draw", "winner": None}
 
 
 def test_disconnect_drops_a_premove():

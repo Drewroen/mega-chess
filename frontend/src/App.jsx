@@ -39,6 +39,7 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // move clicked this turn, shown as a premove until the window closes
   const [pendingPremove, setPendingPremove] = useState(null); // move queued while waiting for our turn
+  const [promoPick, setPromoPick] = useState(null); // {from, to, kind} while choosing a promotion piece
   const [now, setNow] = useState(Date.now());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -89,6 +90,7 @@ export default function App() {
   useEffect(() => {
     setSelected(null);
     setPending(null);
+    setPromoPick(null);
   }, [moveCount]);
 
   // Our turn has started: any queued premove became a real submission (or was dropped)
@@ -103,20 +105,37 @@ export default function App() {
   const premoveMoves = state?.premove_moves ?? {};
   const moveMap = myTurn ? legal : premoveMoves;
 
+  const sendMove = (move, kind) => {
+    if (kind === 'move') {
+      setPending(move);
+      wsRef.current?.send(JSON.stringify({ type: 'move', ...move }));
+    } else {
+      setPendingPremove(move);
+      wsRef.current?.send(JSON.stringify({ type: 'premove', ...move }));
+    }
+  };
+
+  const choosePromotion = (piece) => {
+    const pick = promoPick;
+    setPromoPick(null);
+    if (pick) sendMove({ from: pick.from, to: pick.to, promotion: piece }, pick.kind);
+  };
+
   const handleSquareClick = (r, c) => {
-    if (!state || state.game_over || !connected) return;
+    if (!state || state.game_over || !connected || promoPick) return;
     if (selected) {
       const targets = moveMap[`${selected[0]},${selected[1]}`] || [];
       if (targets.some(([tr, tc]) => tr === r && tc === c)) {
         const move = { from: selected, to: [r, c] };
-        if (myTurn) {
-          setPending(move);
-          wsRef.current?.send(JSON.stringify({ type: 'move', ...move }));
-        } else {
-          setPendingPremove(move);
-          wsRef.current?.send(JSON.stringify({ type: 'premove', ...move }));
-        }
+        const kind = myTurn ? 'move' : 'premove';
+        const piece = state.board[selected[0]][selected[1]];
+        const promoRow = state.you.color === 'white' ? 0 : 7;
         setSelected(null);
+        if (piece?.type === 'pawn' && r === promoRow) {
+          setPromoPick({ ...move, kind }); // ask which piece, then send
+        } else {
+          sendMove(move, kind);
+        }
         return;
       }
     }
@@ -158,11 +177,16 @@ export default function App() {
   const barColor = state.game_over ? '#d4a017' : state.turn === 'white' ? '#e8eaec' : '#798495';
   const secondsLeft = (msLeft / 1000).toFixed(1);
   const mine = state.you.color === state.turn;
-  const turnText = state.game_over
-    ? state.result
-    : mine
-      ? "It's YOUR turn"
-      : `It's ${cap(state.turn)}'s turn`;
+  const turnText = state.game_over ? '' : mine ? "It's YOUR turn" : `It's ${cap(state.turn)}'s turn`;
+  const outcome = state.outcome;
+  const overTitle = !outcome
+    ? ''
+    : outcome.kind === 'win'
+      ? `${cap(outcome.winner)} wins!`
+      : outcome.kind === 'stalemate'
+        ? 'Stalemate!'
+        : 'Draw!';
+  const overSub = `Starting new game in ${Math.ceil(msLeft / 1000)} seconds…`;
   const lastLine = lastMoveLine(state.last_move, state.you);
   // Teams sitting at the top and bottom of the (possibly flipped) board
   const topTeam = state.you.color === 'white' ? 'black' : 'white';
@@ -198,17 +222,45 @@ export default function App() {
 
       <div className="game" style={{ opacity: connected ? 1 : 0.4 }}>
         <div className="teamcount">{playersLabel(topCount)}</div>
-        <Board
-          board={state.board}
-          flip={state.you.color === 'black'}
-          lastMove={state.last_move}
-          premove={premove}
-          checkSquare={state.check_square}
-          selected={selected}
-          targets={selected ? moveMap[`${selected[0]},${selected[1]}`] || [] : []}
-          gameOver={state.game_over}
-          onSquareClick={handleSquareClick}
-        />
+        <div className="boardwrap">
+          <Board
+            board={state.board}
+            flip={state.you.color === 'black'}
+            lastMove={state.last_move}
+            premove={premove}
+            checkSquare={state.check_square}
+            selected={selected}
+            targets={selected ? moveMap[`${selected[0]},${selected[1]}`] || [] : []}
+            gameOver={state.game_over}
+            onSquareClick={handleSquareClick}
+          />
+          {state.game_over && outcome && (
+            <div className="result">
+              <div className="result-title">{overTitle}</div>
+              <div className="result-sub">{overSub}</div>
+            </div>
+          )}
+          {promoPick && (
+            <div className="promo" onClick={() => setPromoPick(null)}>
+              <div className="promo-inner" onClick={(e) => e.stopPropagation()}>
+                {['queen', 'rook', 'bishop', 'knight'].map((piece) => (
+                  <button
+                    key={piece}
+                    type="button"
+                    className="promo-btn"
+                    aria-label={`Promote to ${piece}`}
+                    onClick={() => choosePromotion(piece)}
+                  >
+                    <img
+                      src={`${import.meta.env.BASE_URL}chess-pieces/standard/${piece}_${state.you.color}.svg`}
+                      alt={piece}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
         <div className="teamcount">{playersLabel(bottomCount)}</div>
         <div className="bottom">
           <div className="timerhead">

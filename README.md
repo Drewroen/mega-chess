@@ -27,13 +27,13 @@ Server sends `{"type":"state", ...}` on every change (join/leave, move submitted
 
 - `you`: `{id, name, color}`
 - `board`: 8x8 matrix, `row 0 = rank 8`, `col 0 = file a`; entries `{type, color}` or `null`
-- `turn`, `in_check`, `check_square`, `history` (SAN), `game_over`, `result`
+- `turn`, `in_check`, `check_square`, `history` (SAN), `game_over`, `result`, `outcome` (`{kind: "win"|"stalemate"|"draw", winner: "white"|"black"|null}` or `null`)
 - `last_move`: `{from, to, san, by, by_id, same_count, yours}` — `by`/`by_id` is the randomly picked submitter (`null` if nobody submitted), `same_count` is how many players submitted that exact move, `yours` says whether it was your move too
 - `legal_moves`: `{"row,col": [[row,col], ...]}` — only populated when it is your team's turn
-- `submitted`: your own pending move `{from, to}` or `null`
+- `submitted`: your own pending move `{from, to, promotion}` or `null` (`promotion` is a piece name on a promotion move, else `null`)
 - `submission_counts`, `teams`, `deadline` (epoch ms), `turn_seconds`, `reset_deadline`
 
-Client sends `{"type":"move","from":[row,col],"to":[row,col]}`, `{"type":"premove",...}` (a move queued for your next turn while the opponent is on move) or `{"type":"set_name","name":"..."}` (max 20 chars, remembered per pid). Errors come back as `{"type":"error","message":"..."}`.
+Client sends `{"type":"move","from":[row,col],"to":[row,col],"promotion":"queen|rook|bishop|knight"}`, `{"type":"premove",...}` (same shape, `promotion` optional and queened if omitted) (a move queued for your next turn while the opponent is on move) or `{"type":"set_name","name":"..."}` (max 20 chars, remembered per pid). Errors come back as `{"type":"error","message":"..."}`.
 
 Premoves: while waiting, the state carries `premove_moves` (pseudo-legal targets for your own pieces) and your queued `premove`. At the start of your team's turn every queued premove is validated with the real move generator: legal ones become that player's normal submission (changeable during the window), illegal ones are dropped.
 
