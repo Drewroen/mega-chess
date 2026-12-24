@@ -267,9 +267,11 @@ export default function App() {
             <span className={`turntext ${mine && !state.game_over ? 'you' : ''}`}>{turnText}</span>
             <span className="clock">{secondsLeft}s</span>
           </div>
-          <div className="track">
-            <div className="timefill" style={{ width: `${pct}%`, background: barColor }} />
-          </div>
+          {!state.game_over && (
+            <div className="track">
+              <div className="timefill" style={{ width: `${pct}%`, background: barColor }} />
+            </div>
+          )}
         </div>
       </div>
       {lastLine && (
