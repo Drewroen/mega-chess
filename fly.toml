@@ -1,24 +1,26 @@
-# Fly.io config for the mega-chess backend.
-# One always-on machine: the single game loop lives in the process, so it must not sleep.
-app = "mega-chess"
-primary_region = "ord"
+# fly.toml app configuration file generated for mega-chess on 2026-12-24T17:11:37Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'mega-chess'
+primary_region = 'iad'
 
 [build]
-
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "off"
+  auto_stop_machines = 'off'
   auto_start_machines = false
   min_machines_running = 1
 
   [[http_service.checks]]
-    grace_period = "10s"
-    interval = "30s"
-    method = "GET"
-    path = "/health"
-    timeout = "5s"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+    method = 'GET'
+    path = '/health'
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "256mb"
+  size = 'shared-cpu-1x'
+  memory = '256mb'
