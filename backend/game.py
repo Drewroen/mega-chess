@@ -63,6 +63,23 @@ class MegaChess:
                 targets.append([tr, tc])
         return out
 
+    def waiting_moves(self) -> dict[str, list[list[int]]]:
+        """Pseudo-legal targets for the side NOT to move (premove hints only).
+
+        These ignore checks and pins, so they are a UI hint; any premove built from
+        them is validated against real legal moves when that team's turn starts.
+        """
+        board = self.board.copy(stack=False)
+        board.turn = not board.turn
+        out: dict[str, list[list[int]]] = {}
+        for mv in board.generate_pseudo_legal_moves():
+            r, c = to_rc(mv.from_square)
+            tr, tc = to_rc(mv.to_square)
+            targets = out.setdefault(f"{r},{c}", [])
+            if [tr, tc] not in targets:
+                targets.append([tr, tc])
+        return out
+
     def resolve(self, from_rc: list[int], to_rc_: list[int]) -> Optional[chess.Move]:
         """Return the legal move matching this from/to pair, or None."""
         frm = to_square(*from_rc)

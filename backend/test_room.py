@@ -266,3 +266,65 @@ def test_websocket_joins_and_receives_state():
             msg = ws.receive_json()
             # either an error for the bogus move or a newer state broadcast
             assert msg["type"] in ("error", "state")
+
+
+E7 = [1, 4]
+E5 = [3, 4]
+
+
+def test_premove_needs_the_waiting_side_and_a_possible_move():
+    room = Room()
+    white, _ = join(room, "W")  # white is on move
+    black = room.add_player(FakeWS(), "B")
+    with pytest.raises(ValueError):
+        room.set_premove(white, E2, E4)  # not waiting: submit directly instead
+    with pytest.raises(ValueError):
+        room.set_premove(black, E7, [4, 4])  # e7 to e4 is not pseudo-legal
+    room.set_premove(black, E7, E5)
+    assert room.snapshot(black)["premove"] == {"from": E7, "to": E5}
+    assert room.snapshot(white)["premove"] is None
+
+
+def test_premove_hints_go_only_to_the_waiting_side():
+    room = Room()
+    white, _ = join(room, "W")
+    black = room.add_player(FakeWS(), "B")
+    assert room.snapshot(white)["premove_moves"] == {}
+    assert E5 in room.snapshot(black)["premove_moves"]["1,4"]
+
+
+def test_legal_premove_becomes_a_submission_when_the_turn_starts():
+    room = Room()
+    white, _ = join(room, "W")
+    black = room.add_player(FakeWS(), "B")
+    room.set_premove(black, E7, E5)
+    room.submit_move(white, E2, E4)
+    room.resolve_turn()
+    assert room.game.turn == "black"
+    room.apply_premoves()
+    assert room.submissions == {black.id: (E7, E5)}
+    assert room.premoves == {}
+    assert room.snapshot(black)["submitted"] == {"from": E7, "to": E5}
+
+
+def test_premove_invalidated_by_the_opponents_move_is_dropped():
+    room = Room()
+    room.game.board = chess.Board("4k3/8/8/1q6/8/8/4P3/4K3 b - - 0 1")  # black to move
+    white, _ = join(room, "W")
+    black = room.add_player(FakeWS(), "B")
+    room.set_premove(white, E2, E4)  # legal as an idea, until black checks
+    room.submit_move(black, [3, 1], [4, 1])  # ...Qb4+
+    room.resolve_turn()
+    room.apply_premoves()
+    assert room.submissions == {}  # e4 does not answer the check, so it is dropped
+    assert room.premoves == {}
+    assert room.snapshot(white)["submitted"] is None
+
+
+def test_disconnect_drops_a_premove():
+    room = Room()
+    join(room, "W")
+    black = room.add_player(FakeWS(), "B")
+    room.set_premove(black, E7, E5)
+    room.remove_player(black.id)
+    assert room.premoves == {}

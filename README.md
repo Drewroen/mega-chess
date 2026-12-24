@@ -33,7 +33,9 @@ Server sends `{"type":"state", ...}` on every change (join/leave, move submitted
 - `submitted`: your own pending move `{from, to}` or `null`
 - `submission_counts`, `teams`, `deadline` (epoch ms), `turn_seconds`, `reset_deadline`
 
-Client sends `{"type":"move","from":[row,col],"to":[row,col]}` or `{"type":"set_name","name":"..."}` (max 20 chars, remembered per pid). Errors come back as `{"type":"error","message":"..."}`.
+Client sends `{"type":"move","from":[row,col],"to":[row,col]}`, `{"type":"premove",...}` (a move queued for your next turn while the opponent is on move) or `{"type":"set_name","name":"..."}` (max 20 chars, remembered per pid). Errors come back as `{"type":"error","message":"..."}`.
+
+Premoves: while waiting, the state carries `premove_moves` (pseudo-legal targets for your own pieces) and your queued `premove`. At the start of your team's turn every queued premove is validated with the real move generator: legal ones become that player's normal submission (changeable during the window), illegal ones are dropped.
 
 Players connect with no name: the server assigns `Guest` + 6 random digits that no current player is using (pass `?name=...` to override, handy for tests). The web client sends a stable `?pid=` (kept in localStorage) and the server remembers that id's team and display name, so a disconnected player who reconnects lands back on the same team with the same name; unknown ids are balanced normally.
 

@@ -38,6 +38,7 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // move clicked this turn, shown as a premove until the window closes
+  const [pendingPremove, setPendingPremove] = useState(null); // move queued while waiting for our turn
   const [now, setNow] = useState(Date.now());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -90,23 +91,37 @@ export default function App() {
     setPending(null);
   }, [moveCount]);
 
+  // Our turn has started: any queued premove became a real submission (or was dropped)
+  const myTurnNow = !!state && state.you.color === state.turn && connected;
+  useEffect(() => {
+    if (myTurnNow) setPendingPremove(null);
+  }, [myTurnNow]);
+
   const myTurn = !!state && !state.game_over && state.you.color === state.turn && connected;
   const legal = state?.legal_moves ?? {};
+  // While waiting: pseudo-legal hints for our own pieces (validated for real at turn start)
+  const premoveMoves = state?.premove_moves ?? {};
+  const moveMap = myTurn ? legal : premoveMoves;
 
   const handleSquareClick = (r, c) => {
-    if (!state || state.game_over || !myTurn) return;
+    if (!state || state.game_over || !connected) return;
     if (selected) {
-      const targets = legal[`${selected[0]},${selected[1]}`] || [];
+      const targets = moveMap[`${selected[0]},${selected[1]}`] || [];
       if (targets.some(([tr, tc]) => tr === r && tc === c)) {
         const move = { from: selected, to: [r, c] };
-        setPending(move);
-        wsRef.current?.send(JSON.stringify({ type: 'move', ...move }));
+        if (myTurn) {
+          setPending(move);
+          wsRef.current?.send(JSON.stringify({ type: 'move', ...move }));
+        } else {
+          setPendingPremove(move);
+          wsRef.current?.send(JSON.stringify({ type: 'premove', ...move }));
+        }
         setSelected(null);
         return;
       }
     }
     const piece = state.board[r][c];
-    if (piece && piece.color === state.you.color && (legal[`${r},${c}`] || []).length) {
+    if (piece && piece.color === state.you.color && (moveMap[`${r},${c}`] || []).length) {
       setSelected([r, c]);
     } else {
       setSelected(null);
@@ -134,7 +149,7 @@ export default function App() {
     );
   }
 
-  const premove = state.submitted ?? pending;
+  const premove = myTurn ? state.submitted ?? pending : state.premove ?? pendingPremove;
 
   const deadline = state.game_over ? state.reset_deadline ?? state.deadline : state.deadline;
   const totalMs = (state.game_over ? state.reset_seconds : state.turn_seconds) * 1000;
@@ -190,7 +205,7 @@ export default function App() {
           premove={premove}
           checkSquare={state.check_square}
           selected={selected}
-          targets={selected ? legal[`${selected[0]},${selected[1]}`] || [] : []}
+          targets={selected ? moveMap[`${selected[0]},${selected[1]}`] || [] : []}
           gameOver={state.game_over}
           onSquareClick={handleSquareClick}
         />

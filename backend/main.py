@@ -61,6 +61,7 @@ class Room:
         self.last_move_same_ids: set[str] = set()  # submitters whose move was the one played
         self.reset_at: Optional[float] = None  # epoch seconds when the next game starts
         self.identities: dict[str, dict[str, str]] = {}  # ?pid= -> {color, name} kept across reconnects
+        self.premoves: dict[str, tuple[list[int], list[int]]] = {}  # queued while waiting, applied at turn start
 
     # ---- players ----
     def _team_sizes(self) -> tuple[int, int]:
@@ -109,6 +110,7 @@ class Room:
     def remove_player(self, pid: str) -> None:
         self.players.pop(pid, None)
         self.submissions.pop(pid, None)
+        self.premoves.pop(pid, None)
 
     # ---- moves ----
     def submit_move(self, player: Player, from_rc: list[int], to_rc: list[int]) -> None:
@@ -120,6 +122,27 @@ class Room:
         if self.game.resolve(from_rc, to_rc) is None:
             raise ValueError("Illegal move.")
         self.submissions[player.id] = (from_rc, to_rc)
+
+    def set_premove(self, player: Player, from_rc: list[int], to_rc: list[int]) -> None:
+        """Queue a move for your next turn. Only checked lightly now; applied at turn start if legal."""
+        if self.game.is_over():
+            raise ValueError("This game is over — the next one starts in a moment.")
+        if self.game.turn == player.color:
+            raise ValueError("It's your turn — pick the move directly.")
+        allowed = self.game.waiting_moves().get(f"{from_rc[0]},{from_rc[1]}", [])
+        if to_rc not in allowed:
+            raise ValueError("That move is not possible right now.")
+        self.premoves[player.id] = (from_rc, to_rc)
+
+    def apply_premoves(self) -> None:
+        """Turn start: legal queued premoves become submissions, the rest are dropped."""
+        side = self.game.turn
+        for p in list(self.players.values()):
+            if p.color != side or p.id not in self.premoves:
+                continue
+            from_rc, to_rc = self.premoves.pop(p.id)
+            if self.game.resolve(from_rc, to_rc) is not None:
+                self.submissions[p.id] = (from_rc, to_rc)
 
     def resolve_turn(self) -> None:
         """Close the window: play one random submitted move, or a random legal move if none."""
@@ -158,6 +181,7 @@ class Room:
                 "yours": player.id in self.last_move_same_ids,
             }
         my_turn = player.color == g.turn and not g.is_over()
+        premove = self.premoves.get(player.id)
         return {
             "type": "state",
             "you": {"id": player.id, "name": player.name, "color": player.color},
@@ -169,6 +193,8 @@ class Room:
             },
             "legal_moves": g.legal_moves() if my_turn else {},
             "submitted": {"from": mine[0], "to": mine[1]} if mine else None,
+            "premove": {"from": premove[0], "to": premove[1]} if premove else None,
+            "premove_moves": {} if my_turn or g.is_over() else g.waiting_moves(),
             "submission_counts": {
                 color: sum(1 for p in self.players.values() if p.color == color and p.id in self.submissions)
                 for color in ("white", "black")
@@ -199,6 +225,7 @@ class Room:
     async def run(self) -> None:
         while True:
             self.submissions = {}
+            self.apply_premoves()
             self.deadline = time.time() + self.turn_seconds
             await self.broadcast()
             await asyncio.sleep(self.turn_seconds)
@@ -270,7 +297,7 @@ async def ws_endpoint(websocket: WebSocket) -> None:
                 else:
                     await room.broadcast()
                 continue
-            if msg.get("type") != "move":
+            if msg.get("type") not in ("move", "premove"):
                 continue
             try:
                 from_rc = [int(v) for v in msg["from"]]
@@ -281,7 +308,10 @@ async def ws_endpoint(websocket: WebSocket) -> None:
                 await websocket.send_text(json.dumps({"type": "error", "message": "Malformed move."}))
                 continue
             try:
-                room.submit_move(player, from_rc, to_rc)
+                if msg.get("type") == "premove":
+                    room.set_premove(player, from_rc, to_rc)
+                else:
+                    room.submit_move(player, from_rc, to_rc)
             except ValueError as exc:
                 await websocket.send_text(json.dumps({"type": "error", "message": str(exc)}))
             else:
