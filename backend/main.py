@@ -1,0 +1,243 @@
+"""Mega Chess backend: one shared game, two teams, 5-second 5-way move windows.
+
+Rules implemented here:
+  * Exactly one game runs at all times; when it ends the board resets.
+  * A joining player is put on the team with fewer players; on a tie, teams
+    alternate starting with White.
+  * At the start of every turn the side to move gets TURN_SECONDS. Every player
+    on that team may submit one move (last submission wins). When the window
+    closes, one submitted move is picked at random and played. If nobody on that
+    team submitted (or the team is empty), a random legal move is played.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import random
+import time
+import uuid
+from contextlib import asynccontextmanager, suppress
+from typing import Any, Optional
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+
+from game import MegaChess, to_rc
+
+TURN_SECONDS = float(os.environ.get("TURN_SECONDS", "5"))
+RESET_SECONDS = float(os.environ.get("RESET_SECONDS", "8"))
+MAX_NAME_LEN = 20
+
+
+def clean_name(raw: Optional[str]) -> str:
+    name = " ".join((raw or "").split())[:MAX_NAME_LEN].strip()
+    return name or "Guest"
+
+
+class Player:
+    def __init__(self, pid: str, name: str, color: str, ws: Any) -> None:
+        self.id = pid
+        self.name = name
+        self.color = color  # "white" | "black"
+        self.ws = ws
+
+
+class Room:
+    def __init__(self, turn_seconds: float = TURN_SECONDS, reset_seconds: float = RESET_SECONDS) -> None:
+        self.turn_seconds = turn_seconds
+        self.reset_seconds = reset_seconds
+        self.players: dict[str, Player] = {}
+        self.game = MegaChess()
+        self.submissions: dict[str, tuple[list[int], list[int]]] = {}
+        self.last_join_color = "black"  # ties alternate away from whoever joined last
+        self.deadline = time.time() + turn_seconds
+        self.last_move_by: Optional[str] = None  # player name, or None for an auto move
+        self.reset_at: Optional[float] = None  # epoch seconds when the next game starts
+
+    # ---- players ----
+    def _team_sizes(self) -> tuple[int, int]:
+        white = sum(1 for p in self.players.values() if p.color == "white")
+        return white, len(self.players) - white
+
+    def next_team(self) -> str:
+        white, black = self._team_sizes()
+        if white != black:
+            return "white" if white < black else "black"
+        return "white" if self.last_join_color == "black" else "black"
+
+    def add_player(self, ws: Any, name: Optional[str]) -> Player:
+        color = self.next_team()
+        player = Player(uuid.uuid4().hex[:8], clean_name(name), color, ws)
+        self.players[player.id] = player
+        self.last_join_color = color
+        return player
+
+    def remove_player(self, pid: str) -> None:
+        self.players.pop(pid, None)
+        self.submissions.pop(pid, None)
+
+    # ---- moves ----
+    def submit_move(self, player: Player, from_rc: list[int], to_rc: list[int]) -> None:
+        """Record this player's move for the open window. Raises ValueError with a user-facing reason."""
+        if self.game.is_over():
+            raise ValueError("This game is over — the next one starts in a moment.")
+        if self.game.turn != player.color:
+            raise ValueError(f"It is {self.game.turn.capitalize()}'s turn, not yours.")
+        if self.game.resolve(from_rc, to_rc) is None:
+            raise ValueError("Illegal move.")
+        self.submissions[player.id] = (from_rc, to_rc)
+
+    def resolve_turn(self) -> None:
+        """Close the window: play one random submitted move, or a random legal move if none."""
+        side = self.game.turn
+        submitters = [p for p in self.players.values() if p.color == side and p.id in self.submissions]
+        if submitters:
+            picker = random.choice(submitters)
+            from_rc, to_rc = self.submissions[picker.id]
+            move = self.game.resolve(from_rc, to_rc)
+            self.last_move_by = picker.name
+        else:
+            move = self.game.random_legal_move()
+            self.last_move_by = None
+        assert move is not None
+        self.game.apply(move)
+        self.submissions = {}
+
+    # ---- wire ----
+    def snapshot(self, player: Player) -> dict[str, Any]:
+        g = self.game
+        mine = self.submissions.get(player.id)
+        last = None
+        if g.last_move is not None:
+            last = {
+                "from": list(to_rc(g.last_move.from_square)),
+                "to": list(to_rc(g.last_move.to_square)),
+                "san": g.moves[-1] if g.moves else None,
+                "by": self.last_move_by,
+            }
+        my_turn = player.color == g.turn and not g.is_over()
+        return {
+            "type": "state",
+            "you": {"id": player.id, "name": player.name, "color": player.color},
+            "board": g.board_matrix(),
+            "turn": g.turn,
+            "teams": {
+                color: [{"id": p.id, "name": p.name} for p in self.players.values() if p.color == color]
+                for color in ("white", "black")
+            },
+            "legal_moves": g.legal_moves() if my_turn else {},
+            "submitted": {"from": mine[0], "to": mine[1]} if mine else None,
+            "submission_counts": {
+                color: sum(1 for p in self.players.values() if p.color == color and p.id in self.submissions)
+                for color in ("white", "black")
+            },
+            "last_move": last,
+            "in_check": g.board.is_check(),
+            "check_square": g.check_square(),
+            "history": g.moves,
+            "deadline": int(self.deadline * 1000),
+            "turn_seconds": self.turn_seconds,
+            "reset_seconds": self.reset_seconds,
+            "game_over": g.is_over(),
+            "result": g.result_text(),
+            "reset_deadline": int(self.reset_at * 1000) if self.reset_at else None,
+        }
+
+    async def broadcast(self) -> None:
+        dead: list[Player] = []
+        for p in list(self.players.values()):
+            try:
+                await p.ws.send_text(json.dumps(self.snapshot(p)))
+            except Exception:
+                dead.append(p)
+        for p in dead:
+            self.remove_player(p.id)
+
+    # ---- game loop ----
+    async def run(self) -> None:
+        while True:
+            self.submissions = {}
+            self.deadline = time.time() + self.turn_seconds
+            await self.broadcast()
+            await asyncio.sleep(self.turn_seconds)
+            self.resolve_turn()
+            if self.game.is_over():
+                self.reset_at = time.time() + self.reset_seconds
+            await self.broadcast()
+            if self.game.is_over():
+                await asyncio.sleep(self.reset_seconds)
+                self.game = MegaChess()
+                self.last_move_by = None
+                self.reset_at = None
+
+
+room = Room()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(room.run())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="mega-chess", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    return {"ok": True, "players": len(room.players), "turn": room.game.turn, "game_over": room.game.is_over()}
+
+
+@app.websocket("/ws")
+async def ws_endpoint(websocket: WebSocket) -> None:
+    await websocket.accept()
+    player = room.add_player(websocket, websocket.query_params.get("name"))
+    await room.broadcast()
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(msg, dict) or msg.get("type") != "move":
+                continue
+            try:
+                from_rc = [int(v) for v in msg["from"]]
+                to_rc = [int(v) for v in msg["to"]]
+                if len(from_rc) != 2 or len(to_rc) != 2:
+                    raise ValueError
+            except Exception:
+                await websocket.send_text(json.dumps({"type": "error", "message": "Malformed move."}))
+                continue
+            try:
+                room.submit_move(player, from_rc, to_rc)
+            except ValueError as exc:
+                await websocket.send_text(json.dumps({"type": "error", "message": str(exc)}))
+            else:
+                await room.broadcast()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        room.remove_player(player.id)
+        await room.broadcast()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))

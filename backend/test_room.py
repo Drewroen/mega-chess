@@ -1,0 +1,150 @@
+import asyncio
+import json
+
+import chess
+import pytest
+from fastapi.testclient import TestClient
+
+import main
+from main import Room
+
+E2 = [6, 4]
+E4 = [4, 4]
+D2 = [6, 3]
+D4 = [4, 3]
+
+
+class FakeWS:
+    def __init__(self):
+        self.sent = []
+
+    async def send_text(self, text):
+        self.sent.append(json.loads(text))
+
+
+def join(room, name):
+    ws = FakeWS()
+    return room.add_player(ws, name), ws
+
+
+def test_teams_fill_up_to_balance_and_alternate():
+    room = Room()
+    colors = [room.add_player(FakeWS(), f"p{i}").color for i in range(5)]
+    assert colors == ["white", "black", "white", "black", "white"]
+    # White has 3, black 2 -> the next joiner goes to black even though it alternated
+    assert room.add_player(FakeWS(), "p5").color == "black"
+    # now tied 3-3, so it alternates away from the last join (black) -> white
+    assert room.next_team() == "white"
+
+
+def test_submitted_move_is_played():
+    room = Room()
+    player, _ = join(room, "Alice")
+    room.submit_move(player, E2, E4)
+    room.resolve_turn()
+    assert room.game.board.piece_at(chess.E4) is not None
+    assert room.game.turn == "black"
+    assert room.last_move_by == "Alice"
+    assert room.submissions == {}
+
+
+def test_random_legal_move_plays_when_nobody_submits():
+    room = Room()
+    join(room, "Alice")
+    room.resolve_turn()
+    assert len(room.game.moves) == 1
+    assert room.game.turn == "black"
+    assert room.last_move_by is None
+
+
+def test_illegal_and_out_of_turn_moves_are_rejected():
+    room = Room()
+    white, _ = join(room, "White")
+    black = room.add_player(FakeWS(), "Black")
+    with pytest.raises(ValueError, match="Illegal move"):
+        room.submit_move(white, E2, [2, 4])  # white pawn cannot jump to e6
+    with pytest.raises(ValueError, match="Illegal move"):
+        room.submit_move(white, [6, 4], [5, 5])  # pawns do not capture forward-diagonal empty squares
+    with pytest.raises(ValueError, match="not yours"):
+        room.submit_move(black, [1, 4], [3, 4])  # black moving on white's turn
+    assert room.submissions == {}
+
+
+def test_random_pick_among_submitters(monkeypatch):
+    room = Room()
+    a, _ = join(room, "A")
+    b = room.add_player(FakeWS(), "B")
+    c = room.add_player(FakeWS(), "C")
+    assert (a.color, b.color, c.color) == ("white", "black", "white")
+    room.submit_move(a, E2, E4)
+    room.submit_move(c, D2, D4)
+    monkeypatch.setattr(main.random, "choice", lambda seq: seq[-1])
+    room.resolve_turn()
+    assert room.last_move_by == "C"
+    assert room.game.board.piece_at(chess.D4) is not None
+    assert room.game.board.piece_at(chess.E4) is None
+
+
+def test_snapshot_personalization():
+    room = Room()
+    white, _ = join(room, "White")
+    black = room.add_player(FakeWS(), "Black")
+    room.submit_move(white, E2, E4)
+    w_state = room.snapshot(white)
+    b_state = room.snapshot(black)
+    assert w_state["you"]["color"] == "white"
+    assert "6,4" in w_state["legal_moves"]  # white sees its own moves
+    assert b_state["legal_moves"] == {}  # black is not on move
+    assert w_state["submitted"] == {"from": E2, "to": E4}
+    assert b_state["submitted"] is None
+    assert w_state["submission_counts"] == {"white": 1, "black": 0}
+    assert w_state["board"][0][0] == {"type": "rook", "color": "black"}
+    assert w_state["board"][7][4] == {"type": "king", "color": "white"}
+
+
+def test_disconnect_drops_submission():
+    room = Room()
+    white, ws = join(room, "White")
+    room.submit_move(white, E2, E4)
+    room.players[white.id].ws.send_text = None  # make send fail
+    asyncio.run(room.broadcast())
+    assert white.id not in room.players
+    assert room.submissions == {}
+    room.resolve_turn()
+    assert room.last_move_by is None
+
+
+def test_game_loop_ends_game_and_resets():
+    room = Room(turn_seconds=0.01, reset_seconds=0.02)
+    room.game.board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
+    white, ws = join(room, "Alice")
+    # nobody submits in this loop, so force the random pick to be the mate
+    room.game.random_legal_move = lambda: chess.Move.from_uci("a1a8")
+
+    async def scenario():
+        task = asyncio.create_task(room.run())
+        await asyncio.sleep(0.12)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    states = ws.sent
+    over = [s for s in states if s["game_over"]]
+    assert over and over[0]["result"] == "White wins by checkmate"
+    assert any(s["history"] == [] and not s["game_over"] for s in states[states.index(over[0]) :])
+
+
+def test_websocket_joins_and_receives_state():
+    with TestClient(main.app) as client:
+        assert client.get("/health").json()["ok"] is True
+        with client.websocket_connect("/ws?name=Alice") as ws:
+            state = ws.receive_json()
+            assert state["type"] == "state"
+            assert state["you"]["name"] == "Alice"
+            assert state["you"]["color"] in ("white", "black")
+            assert any(p["name"] == "Alice" for p in state["teams"][state["you"]["color"]])
+            ws.send_json({"type": "move", "from": [9, 9], "to": [0, 0]})
+            msg = ws.receive_json()
+            # either an error for the bogus move or a newer state broadcast
+            assert msg["type"] in ("error", "state")
