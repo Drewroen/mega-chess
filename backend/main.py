@@ -53,6 +53,7 @@ class Player:
         ws: Any,
         client_id: Optional[str] = None,
         is_bot: bool = False,
+        elo: Optional[int] = None,
     ) -> None:
         self.id = pid
         self.name = name
@@ -60,6 +61,7 @@ class Player:
         self.ws = ws
         self.client_id = client_id  # stable ?pid= from the browser, if any
         self.is_bot = is_bot
+        self.elo = elo  # bots only: their strength level
 
 
 class Room:
@@ -186,24 +188,32 @@ class Room:
             humans = sum(1 for p in self.players.values() if p.color == side)
             if self.bots_enabled and humans < BOT_START_BELOW:
                 if not self.bots[side]:
-                    self.bots[side] = [self._new_bot(side) for _ in range(BOTS_PER_SIDE)]
+                    self.bots[side] = [
+                        self._new_bot(side, level) for level in engine.BOT_LEVELS[:BOTS_PER_SIDE]
+                    ]
             else:
                 self.bots[side] = []
 
-    def _new_bot(self, color: str) -> Player:
+    def _new_bot(self, color: str, elo: int) -> Player:
         taken = {b.name for bs in self.bots.values() for b in bs}
-        return Player(uuid.uuid4().hex[:8], self.guest_name(taken), color, None, None, is_bot=True)
+        return Player(uuid.uuid4().hex[:8], self.guest_name(taken), color, None, None, is_bot=True, elo=elo)
 
     def _bot_moves(self, side: str) -> list[tuple[Player, Any]]:
         bots = self.bots.get(side, [])
         if not bots:
             return []
-        scored = engine.scored_moves(self.game.board)  # one search shared by all bots
-        if not scored:
-            return []
+        # bots of the same profile share one search
+        cache: dict[tuple[int, int], list[tuple[int, Any]]] = {}
         out = []
         for bot in bots:
-            move = engine.sample_move(self.game.board, scored)
+            profile = engine.BOT_PROFILES.get(bot.elo or 750, engine.BOT_PROFILES[750])
+            key = (profile["depth"], profile["noise"])
+            if key not in cache:
+                cache[key] = engine.scored_moves(self.game.board, depth=profile["depth"], noise=profile["noise"])
+            scored = cache[key]
+            if not scored:
+                continue
+            move = engine.sample_move(self.game.board, scored, temperature=profile["temperature"])
             if move is not None:
                 out.append((bot, move))
         return out

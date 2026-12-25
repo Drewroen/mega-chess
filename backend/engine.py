@@ -7,6 +7,7 @@ weak club player. No external dependencies beyond python-chess.
 
 from __future__ import annotations
 
+import math
 import random
 from typing import Optional
 
@@ -15,6 +16,16 @@ import chess
 MATE = 100_000
 DEPTH = 2  # our move + the opponent's best reply
 ROOT_NOISE = 70  # centipawn jitter at the root: keeps it beatable
+
+# Bot strength profiles. `depth` is the search depth (1 = sees no reply, so it
+# hangs the odd piece), `noise` is root jitter, `temperature` the softmax
+# temperature (centipawns) used when picking among the scored moves.
+BOT_PROFILES = {
+    500: {"depth": 1, "noise": 150, "temperature": 260.0},
+    750: {"depth": 2, "noise": 60, "temperature": 45.0},
+    1000: {"depth": 2, "noise": 10, "temperature": 15.0},
+}
+BOT_LEVELS = (500, 750, 750, 1000, 1000)  # one 500, two 750s, two 1000s
 
 VALUES = {
     chess.PAWN: 100,
@@ -163,17 +174,19 @@ def best_move(board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE) -
 
 
 def sample_move(
-    board: chess.Board, scored: Optional[list[tuple[int, chess.Move]]] = None, spread: int = 100
+    board: chess.Board,
+    scored: Optional[list[tuple[int, chess.Move]]] = None,
+    temperature: float = 60.0,
 ) -> Optional[chess.Move]:
-    """A varied choice for the bots: pick among the near-best moves, weighted by score.
+    """A varied choice for the bots: softmax over every root move's score.
 
-    Shares one `scored_moves` result across callers so five bots cost one search.
+    `temperature` (centipawns) sets how sloppy the pick is; one shared
+    `scored_moves` result lets all the bots share a single search.
     """
     if scored is None:
         scored = scored_moves(board)
     if not scored:
         return None
-    floor = scored[0][0] - spread
-    pool = [(s, m) for s, m in scored if m and s >= floor] or scored[:1]
-    weights = [max(1, s - floor) for s, _ in pool]
-    return random.choices([m for _, m in pool], weights=weights)[0]
+    best = scored[0][0]
+    weights = [math.exp((s - best) / max(temperature, 1e-6)) for s, _ in scored]
+    return random.choices([m for _, m in scored], weights=weights)[0]

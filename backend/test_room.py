@@ -380,6 +380,9 @@ def test_bots_fill_sides_with_fewer_than_five_players():
     assert len(room.bots["white"]) == 5 and len(room.bots["black"]) == 5
     names = [b.name for b in room.bots["white"]]
     assert all(re.fullmatch(r"Guest\d{6}", n) for n in names) and len(set(names)) == 5
+    # one 500, two 750s, two 1000s on each side
+    assert [b.elo for b in room.bots["white"]] == [500, 750, 750, 1000, 1000]
+    assert [b.elo for b in room.bots["black"]] == [500, 750, 750, 1000, 1000]
     assert white.name not in names
     # bots are not connection records, but they DO count as team members in the snapshot
     assert all(b.id not in room.players for b in room.bots["white"])
@@ -411,6 +414,28 @@ def test_bot_votes_are_weighted_at_a_quarter_of_a_human(monkeypatch):
     assert seen[white.name] == 4  # human = 4 tickets
     assert sorted(v for k, v in seen.items() if k != white.name) == [1, 1, 1, 1, 1]  # each bot = 1
     assert len(seen) == 6 and room.last_move_by == "Alice" and room.game.moves[-1] == "e4"
+
+
+def test_sample_move_temperature_controls_sloppiness(monkeypatch):
+    import engine as eng
+
+    board = chess.Board()
+    scored = [(100, chess.Move.from_uci("e2e4")), (40, chess.Move.from_uci("a2a3"))]
+    seen = []
+
+    def fake_choices(seq, weights):
+        seen.append(list(weights))
+        return [seq[0]]
+
+    monkeypatch.setattr(eng.random, "choices", fake_choices)
+    profiles = eng.BOT_PROFILES
+    eng.sample_move(board, scored, temperature=profiles[1000]["temperature"])
+    eng.sample_move(board, scored, temperature=profiles[500]["temperature"])
+    tight, loose = seen
+    assert tight[1] / tight[0] < loose[1] / loose[0] < 0.7
+    t500, t750, t1000 = (profiles[e]["temperature"] for e in (500, 750, 1000))
+    assert t500 > t750 > t1000
+    assert profiles[500]["depth"] < profiles[750]["depth"] == profiles[1000]["depth"]
 
 
 def test_bots_vote_when_no_human_submits():
