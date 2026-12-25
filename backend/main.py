@@ -25,6 +25,7 @@ from typing import Any, Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+import engine
 from game import PROMOTION_BY_NAME, MegaChess, to_rc
 
 TURN_SECONDS = float(os.environ.get("TURN_SECONDS", "8"))
@@ -32,6 +33,11 @@ RESET_SECONDS = float(os.environ.get("RESET_SECONDS", "8"))
 MAX_NAME_LEN = 20
 MAX_PID_LEN = 64
 MAX_REMEMBERED_PIDS = 1000
+BOTS_ENABLED = os.environ.get("BOTS_ENABLED", "1") != "0"
+BOT_START_BELOW = 5  # a side with fewer human players than this gets bots
+BOTS_PER_SIDE = 5
+HUMAN_TICKETS = 4  # a human vote is 4 tickets, a bot vote 1: bots count 25% of a person
+BOT_TICKETS = 1
 
 
 def clean_name(raw: Optional[str]) -> str:
@@ -39,18 +45,34 @@ def clean_name(raw: Optional[str]) -> str:
 
 
 class Player:
-    def __init__(self, pid: str, name: str, color: str, ws: Any, client_id: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        pid: str,
+        name: str,
+        color: str,
+        ws: Any,
+        client_id: Optional[str] = None,
+        is_bot: bool = False,
+    ) -> None:
         self.id = pid
         self.name = name
         self.color = color  # "white" | "black"
         self.ws = ws
         self.client_id = client_id  # stable ?pid= from the browser, if any
+        self.is_bot = is_bot
 
 
 class Room:
-    def __init__(self, turn_seconds: float = TURN_SECONDS, reset_seconds: float = RESET_SECONDS) -> None:
+    def __init__(
+        self,
+        turn_seconds: float = TURN_SECONDS,
+        reset_seconds: float = RESET_SECONDS,
+        bots: bool = BOTS_ENABLED,
+    ) -> None:
         self.turn_seconds = turn_seconds
         self.reset_seconds = reset_seconds
+        self.bots_enabled = bots
+        self.bots: dict[str, list[Player]] = {"white": [], "black": []}  # filler voters, not players
         self.players: dict[str, Player] = {}
         self.game = MegaChess()
         self.submissions: dict[str, tuple[list[int], list[int], Optional[str]]] = {}
@@ -74,9 +96,9 @@ class Room:
             return "white" if white < black else "black"
         return "white" if self.last_join_color == "black" else "black"
 
-    def guest_name(self) -> str:
-        """Guest + 6 random digits that no current player is using."""
-        taken = {p.name for p in self.players.values()}
+    def guest_name(self, taken_extra: Optional[set[str]] = None) -> str:
+        """Guest + 6 random digits that nobody (players or bots) is using."""
+        taken = {p.name for p in self.players.values()} | (taken_extra or set())
         while True:
             name = f"Guest{random.randint(100000, 999999)}"
             if name not in taken:
@@ -152,18 +174,57 @@ class Room:
             if self.game.resolve(from_rc, to_rc, promotion) is not None:
                 self.submissions[p.id] = (from_rc, to_rc, promotion)
 
+    # ---- bots ----
+    def sync_bots(self) -> None:
+        """Keep 5 bots on any side with fewer than 5 human players, none otherwise."""
+        for side in ("white", "black"):
+            humans = sum(1 for p in self.players.values() if p.color == side)
+            if self.bots_enabled and humans < BOT_START_BELOW:
+                if not self.bots[side]:
+                    self.bots[side] = [self._new_bot(side) for _ in range(BOTS_PER_SIDE)]
+            else:
+                self.bots[side] = []
+
+    def _new_bot(self, color: str) -> Player:
+        taken = {b.name for bs in self.bots.values() for b in bs}
+        return Player(uuid.uuid4().hex[:8], self.guest_name(taken), color, None, None, is_bot=True)
+
+    def _bot_moves(self, side: str) -> list[tuple[Player, Any]]:
+        bots = self.bots.get(side, [])
+        if not bots:
+            return []
+        scored = engine.scored_moves(self.game.board)  # one search shared by all bots
+        if not scored:
+            return []
+        out = []
+        for bot in bots:
+            move = engine.sample_move(self.game.board, scored)
+            if move is not None:
+                out.append((bot, move))
+        return out
+
     def resolve_turn(self) -> None:
-        """Close the window: play one random submitted move, or a random legal move if none."""
+        """Close the window: play one submitted move (weighted pick), or the engine's if none.
+
+        Humans get 4 tickets, bots 1, so a bot vote is worth 25% of a player's.
+        """
         side = self.game.turn
+        self.sync_bots()
         submitters = [p for p in self.players.values() if p.color == side and p.id in self.submissions]
-        if submitters:
-            picker = random.choice(submitters)
-            from_rc, to_rc, promotion = self.submissions[picker.id]
-            move = self.game.resolve(from_rc, to_rc, promotion)
+        tickets: list[tuple[Player, Any]] = [(p, None) for p in submitters for _ in range(HUMAN_TICKETS)]
+        tickets += self._bot_moves(side)
+        if tickets:
+            picker, bot_move = random.choice(tickets)
+            if picker.is_bot:
+                move = bot_move
+            else:
+                from_rc, to_rc, promotion = self.submissions[picker.id]
+                move = self.game.resolve(from_rc, to_rc, promotion)
             self.last_move_by = picker.name
             self.last_move_by_id = picker.id
-            played = self.submissions[picker.id]
-            self.last_move_same_ids = {p.id for p in submitters if self.submissions[p.id] == played}
+            self.last_move_same_ids = {
+                p.id for p in submitters if self.game.resolve(*self.submissions[p.id]) == move
+            }
         else:
             move = self.game.auto_move()
             self.last_move_by = None

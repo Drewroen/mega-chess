@@ -140,21 +140,40 @@ def _search(board: chess.Board, depth: int, alpha: int, beta: int) -> int:
     return best
 
 
-def best_move(board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE) -> Optional[chess.Move]:
-    """Pick a move for the side to move; None if the game is already over."""
-    moves = list(board.legal_moves)
-    if not moves:
-        return None
-    random.shuffle(moves)
-    best_score = -2 * MATE
-    best: Optional[chess.Move] = None
-    for move in moves:
+def scored_moves(
+    board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE
+) -> list[tuple[int, chess.Move]]:
+    """Every legal move with its noisy root score, best first."""
+    scored: list[tuple[int, chess.Move]] = []
+    for move in board.legal_moves:
         board.push(move)
         score = -_search(board, depth - 1, -2 * MATE, 2 * MATE)
         board.pop()
         if noise:
             score += random.randint(-noise, noise)
-        if score > best_score:
-            best_score = score
-            best = move
-    return best
+        scored.append((score, move))
+    scored.sort(key=lambda s: s[0], reverse=True)
+    return scored
+
+
+def best_move(board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE) -> Optional[chess.Move]:
+    """Pick a move for the side to move; None if the game is already over."""
+    scored = scored_moves(board, depth, noise)
+    return scored[0][1] if scored else None
+
+
+def sample_move(
+    board: chess.Board, scored: Optional[list[tuple[int, chess.Move]]] = None, spread: int = 100
+) -> Optional[chess.Move]:
+    """A varied choice for the bots: pick among the near-best moves, weighted by score.
+
+    Shares one `scored_moves` result across callers so five bots cost one search.
+    """
+    if scored is None:
+        scored = scored_moves(board)
+    if not scored:
+        return None
+    floor = scored[0][0] - spread
+    pool = [(s, m) for s, m in scored if m and s >= floor] or scored[:1]
+    weights = [max(1, s - floor) for s, _ in pool]
+    return random.choices([m for _, m in pool], weights=weights)[0]

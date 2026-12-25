@@ -373,6 +373,54 @@ def test_auto_move_falls_back_to_any_legal_move_when_engine_has_none(monkeypatch
     assert len(room.game.moves) == 1 and room.last_move_by is None
 
 
+def test_bots_fill_sides_with_fewer_than_five_players():
+    room = Room(bots=True)
+    white, _ = join(room, "W")
+    room.sync_bots()
+    assert len(room.bots["white"]) == 5 and len(room.bots["black"]) == 5
+    names = [b.name for b in room.bots["white"]]
+    assert all(re.fullmatch(r"Guest\d{6}", n) for n in names) and len(set(names)) == 5
+    assert white.name not in names
+    # bots are voters, not players: they never show up in players/teams/counts
+    assert all(b.id not in room.players for b in room.bots["white"])
+    snap = room.snapshot(white)
+    assert [p["name"] for p in snap["teams"]["white"]] == [white.name]
+    assert snap["submission_counts"] == {"white": 0, "black": 0}
+    # five humans on a side: that side drops its bots, the other keeps them
+    for i in range(4):
+        p = room.add_player(FakeWS(), None, f"cli-{i}")
+        p.color = "white"
+    room.sync_bots()
+    assert room.bots["white"] == [] and len(room.bots["black"]) == 5
+
+
+def test_bot_votes_are_weighted_at_a_quarter_of_a_human(monkeypatch):
+    room = Room(bots=True)
+    white, _ = join(room, "Alice")  # white to move
+    room.submit_move(white, E2, E4)
+    seen = {}
+
+    def fake_choice(seq):
+        for p, _ in seq:
+            seen[p.name] = seen.get(p.name, 0) + 1
+        return seq[0]  # the human's first ticket
+
+    monkeypatch.setattr(main.random, "choice", fake_choice)
+    room.resolve_turn()
+    assert seen[white.name] == 4  # human = 4 tickets
+    assert sorted(v for k, v in seen.items() if k != white.name) == [1, 1, 1, 1, 1]  # each bot = 1
+    assert len(seen) == 6 and room.last_move_by == "Alice" and room.game.moves[-1] == "e4"
+
+
+def test_bots_vote_when_no_human_submits():
+    room = Room(bots=True)
+    join(room, "Alice")
+    room.resolve_turn()
+    bot_names = {b.name for b in room.bots["white"]}
+    assert room.last_move_by in bot_names and room.last_move_by_id in {b.id for b in room.bots["white"]}
+    assert len(room.game.moves) == 1 and not room.game.is_over()
+
+
 def test_outcome_kinds():
     from game import MegaChess
 
