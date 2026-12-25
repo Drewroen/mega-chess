@@ -380,9 +380,9 @@ def test_bots_fill_sides_with_fewer_than_five_players():
     assert len(room.bots["white"]) == 5 and len(room.bots["black"]) == 5
     names = [b.name for b in room.bots["white"]]
     assert all(re.fullmatch(r"Guest\d{6}", n) for n in names) and len(set(names)) == 5
-    # one 500, two 750s, two 1000s on each side
-    assert [b.elo for b in room.bots["white"]] == [500, 750, 750, 1000, 1000]
-    assert [b.elo for b in room.bots["black"]] == [500, 750, 750, 1000, 1000]
+    # one 800, two 1000s, one 1200, one 1500 per side
+    assert [b.elo for b in room.bots["white"]] == [800, 1000, 1000, 1200, 1500]
+    assert [b.elo for b in room.bots["black"]] == [800, 1000, 1000, 1200, 1500]
     assert white.name not in names
     # bots are not connection records, but they DO count as team members in the snapshot
     assert all(b.id not in room.players for b in room.bots["white"])
@@ -429,13 +429,14 @@ def test_sample_move_temperature_controls_sloppiness(monkeypatch):
 
     monkeypatch.setattr(eng.random, "choices", fake_choices)
     profiles = eng.BOT_PROFILES
-    eng.sample_move(board, scored, temperature=profiles[1000]["temperature"])
-    eng.sample_move(board, scored, temperature=profiles[500]["temperature"])
+    eng.sample_move(board, scored, temperature=profiles[1500]["temperature"])
+    eng.sample_move(board, scored, temperature=profiles[800]["temperature"])
     tight, loose = seen
     assert tight[1] / tight[0] < 0.1 < loose[1] / loose[0]
-    t500, t750, t1000 = (profiles[e]["temperature"] for e in (500, 750, 1000))
-    assert t500 > t750 > t1000
-    assert profiles[500]["depth"] < profiles[750]["depth"] == profiles[1000]["depth"]
+    temps = [profiles[e]["temperature"] for e in (800, 1000, 1200, 1500)]
+    assert temps == sorted(temps, reverse=True)
+    depths = [profiles[e]["depth"] for e in (800, 1000, 1200, 1500)]
+    assert depths == sorted(depths)
 
 
 def test_bots_vote_when_no_human_submits():

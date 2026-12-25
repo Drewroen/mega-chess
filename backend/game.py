@@ -125,7 +125,7 @@ class MegaChess:
         return random.choice(list(self.board.legal_moves))
 
     def auto_move(self) -> chess.Move:
-        """Move for when nobody submitted: the small built-in engine (~500-700 Elo)."""
+        """Move for when nobody submitted: the small built-in engine."""
         move = best_move(self.board)
         return move if move is not None else self.random_legal_move()
 

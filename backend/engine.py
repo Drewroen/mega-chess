@@ -1,8 +1,9 @@
-"""Tiny chess engine for the auto move when nobody has submitted (~500-700 Elo).
+"""Tiny chess engine for the bots and the auto move (levels 800-1500 Elo).
 
-Two-ply alpha-beta negamax with material + piece-square evaluation, plus a dose
-of random noise at the root so it misses tactics and hangs the odd piece like a
-weak club player. No external dependencies beyond python-chess.
+Alpha-beta negamax with material + piece-square evaluation and a short
+capture-only quiescence extension; bot strength comes from search depth,
+quiescence length, root noise and the softmax temperature used to pick among
+the scored moves. No external dependencies beyond python-chess.
 """
 
 from __future__ import annotations
@@ -17,15 +18,18 @@ MATE = 100_000
 DEPTH = 2  # our move + the opponent's best reply
 ROOT_NOISE = 70  # centipawn jitter at the root: keeps it beatable
 
-# Bot strength profiles. `depth` is the search depth (1 = sees no reply, so it
-# hangs the odd piece), `noise` is root jitter, `temperature` the softmax
-# temperature (centipawns) used when picking among the scored moves.
+QUIESCE_PLIES = 2  # short capture-only extension at the leaves (bounded: this is pure Python)
+
+# Bot strength profiles. `depth` is the search depth, `noise` root jitter,
+# `temperature` the softmax temperature (centipawns) when picking among the
+# scored moves — all three climb with the level.
 BOT_PROFILES = {
-    500: {"depth": 1, "noise": 150, "temperature": 260.0},
-    750: {"depth": 2, "noise": 60, "temperature": 45.0},
-    1000: {"depth": 2, "noise": 10, "temperature": 15.0},
+    800: {"depth": 2, "quiesce": 2, "noise": 45, "temperature": 60.0},
+    1000: {"depth": 2, "quiesce": 2, "noise": 15, "temperature": 25.0},
+    1200: {"depth": 3, "quiesce": 0, "noise": 5, "temperature": 12.0},
+    1500: {"depth": 3, "quiesce": 0, "noise": 0, "temperature": 4.0},
 }
-BOT_LEVELS = (500, 750, 750, 1000, 1000)  # one 500, two 750s, two 1000s
+BOT_LEVELS = (800, 1000, 1000, 1200, 1500)  # one 800, two 1000s, one 1200, one 1500
 
 VALUES = {
     chess.PAWN: 100,
@@ -128,19 +132,61 @@ def _relative(board: chess.Board) -> int:
     return score if board.turn == chess.WHITE else -score
 
 
-def _search(board: chess.Board, depth: int, alpha: int, beta: int) -> int:
-    if board.is_checkmate():
-        return -MATE - depth  # prefer being mated later
-    if board.is_stalemate() or board.is_insufficient_material():
-        return 0
-    if board.can_claim_threefold_repetition() or board.can_claim_fifty_moves():
-        return 0
-    if depth == 0:
-        return _relative(board)
-    best = -2 * MATE
+def _order(board: chess.Board, captures_only: bool = False) -> list[chess.Move]:
+    """Legal moves with captures/promotions first (MVV-LVA-ish): makes alpha-beta bite."""
+    moves = []
     for move in board.legal_moves:
+        if captures_only and not (board.is_capture(move) or move.promotion):
+            continue
+        moves.append(move)
+
+    def key(mv: chess.Move) -> int:
+        score = 0
+        if board.is_capture(mv):
+            victim = board.piece_type_at(mv.to_square)
+            score += 10 * (VALUES.get(victim, 100) if victim else 100)
+            attacker = board.piece_type_at(mv.from_square)
+            score -= VALUES.get(attacker, 0) // 10
+        if mv.promotion:
+            score += 800
+        return score
+
+    moves.sort(key=key, reverse=True)
+    return moves
+
+
+def _quiesce(board: chess.Board, alpha: int, beta: int, plies: int) -> int:
+    """Stand pat, then only look at captures/promotions (bounded).
+
+    Deliberately does not test checkmate here: keeping the leaf cheap matters
+    more than exact mates in the capture extension.
+    """
+    stand = _relative(board)
+    if stand >= beta or plies == 0:
+        return stand
+    if stand > alpha:
+        alpha = stand
+    for move in _order(board, captures_only=True):
         board.push(move)
-        score = -_search(board, depth - 1, -beta, -alpha)
+        score = -_quiesce(board, -beta, -alpha, plies - 1)
+        board.pop()
+        if score >= beta:
+            return score
+        if score > alpha:
+            alpha = score
+    return alpha
+
+
+def _search(board: chess.Board, depth: int, alpha: int, beta: int, quiesce_plies: int) -> int:
+    if depth == 0:
+        return _quiesce(board, alpha, beta, quiesce_plies)
+    moves = _order(board)  # enumerating legal moves also settles mate/stalemate
+    if not moves:
+        return -MATE - depth if board.is_check() else 0
+    best = -2 * MATE
+    for move in moves:
+        board.push(move)
+        score = -_search(board, depth - 1, -beta, -alpha, quiesce_plies)
         board.pop()
         if score > best:
             best = score
@@ -152,13 +198,13 @@ def _search(board: chess.Board, depth: int, alpha: int, beta: int) -> int:
 
 
 def scored_moves(
-    board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE
+    board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE, quiesce_plies: int = QUIESCE_PLIES
 ) -> list[tuple[int, chess.Move]]:
     """Every legal move with its noisy root score, best first."""
     scored: list[tuple[int, chess.Move]] = []
     for move in board.legal_moves:
         board.push(move)
-        score = -_search(board, depth - 1, -2 * MATE, 2 * MATE)
+        score = -_search(board, depth - 1, -2 * MATE, 2 * MATE, quiesce_plies)
         board.pop()
         if noise:
             score += random.randint(-noise, noise)
@@ -167,9 +213,11 @@ def scored_moves(
     return scored
 
 
-def best_move(board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE) -> Optional[chess.Move]:
+def best_move(
+    board: chess.Board, depth: int = DEPTH, noise: int = ROOT_NOISE, quiesce_plies: int = QUIESCE_PLIES
+) -> Optional[chess.Move]:
     """Pick a move for the side to move; None if the game is already over."""
-    scored = scored_moves(board, depth, noise)
+    scored = scored_moves(board, depth, noise, quiesce_plies)
     return scored[0][1] if scored else None
 
 
@@ -177,16 +225,19 @@ def sample_move(
     board: chess.Board,
     scored: Optional[list[tuple[int, chess.Move]]] = None,
     temperature: float = 60.0,
+    noise: int = 0,
 ) -> Optional[chess.Move]:
     """A varied choice for the bots: softmax over every root move's score.
 
-    `temperature` (centipawns) sets how sloppy the pick is; one shared
-    `scored_moves` result lets all the bots share a single search.
+    `temperature` (centipawns) sets how sloppy the pick is and `noise` adds a
+    per-pick jitter to the scores; one shared `scored_moves` result lets all
+    the bots share a single search.
     """
     if scored is None:
         scored = scored_moves(board)
     if not scored:
         return None
-    best = scored[0][0]
-    weights = [math.exp((s - best) / max(temperature, 1e-6)) for s, _ in scored]
+    scores = [s + (random.randint(-noise, noise) if noise else 0) for s, _ in scored]
+    best = max(scores)
+    weights = [math.exp((s - best) / max(temperature, 1e-6)) for s in scores]
     return random.choices([m for _, m in scored], weights=weights)[0]

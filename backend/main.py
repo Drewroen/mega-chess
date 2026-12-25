@@ -202,18 +202,22 @@ class Room:
         bots = self.bots.get(side, [])
         if not bots:
             return []
-        # bots of the same profile share one search
+        # bots that search the same way share one search
         cache: dict[tuple[int, int], list[tuple[int, Any]]] = {}
         out = []
         for bot in bots:
-            profile = engine.BOT_PROFILES.get(bot.elo or 750, engine.BOT_PROFILES[750])
-            key = (profile["depth"], profile["noise"])
+            profile = engine.BOT_PROFILES.get(bot.elo or 1000, engine.BOT_PROFILES[1000])
+            key = (profile["depth"], profile["quiesce"])
             if key not in cache:
-                cache[key] = engine.scored_moves(self.game.board, depth=profile["depth"], noise=profile["noise"])
+                cache[key] = engine.scored_moves(
+                    self.game.board, depth=profile["depth"], noise=0, quiesce_plies=profile["quiesce"]
+                )
             scored = cache[key]
             if not scored:
                 continue
-            move = engine.sample_move(self.game.board, scored, temperature=profile["temperature"])
+            move = engine.sample_move(
+                self.game.board, scored, temperature=profile["temperature"], noise=profile["noise"]
+            )
             if move is not None:
                 out.append((bot, move))
         return out
