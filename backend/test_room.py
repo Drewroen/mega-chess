@@ -432,7 +432,7 @@ def test_sample_move_temperature_controls_sloppiness(monkeypatch):
     eng.sample_move(board, scored, temperature=profiles[1000]["temperature"])
     eng.sample_move(board, scored, temperature=profiles[500]["temperature"])
     tight, loose = seen
-    assert tight[1] / tight[0] < loose[1] / loose[0] < 0.7
+    assert tight[1] / tight[0] < 0.1 < loose[1] / loose[0]
     t500, t750, t1000 = (profiles[e]["temperature"] for e in (500, 750, 1000))
     assert t500 > t750 > t1000
     assert profiles[500]["depth"] < profiles[750]["depth"] == profiles[1000]["depth"]
