@@ -381,10 +381,11 @@ def test_bots_fill_sides_with_fewer_than_five_players():
     names = [b.name for b in room.bots["white"]]
     assert all(re.fullmatch(r"Guest\d{6}", n) for n in names) and len(set(names)) == 5
     assert white.name not in names
-    # bots are voters, not players: they never show up in players/teams/counts
+    # bots are not connection records, but they DO count as team members in the snapshot
     assert all(b.id not in room.players for b in room.bots["white"])
     snap = room.snapshot(white)
-    assert [p["name"] for p in snap["teams"]["white"]] == [white.name]
+    assert [p["name"] for p in snap["teams"]["white"]] == [white.name] + names
+    assert [p["name"] for p in snap["teams"]["black"]] == [b.name for b in room.bots["black"]]
     assert snap["submission_counts"] == {"white": 0, "black": 0}
     # five humans on a side: that side drops its bots, the other keeps them
     for i in range(4):

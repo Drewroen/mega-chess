@@ -175,6 +175,11 @@ class Room:
                 self.submissions[p.id] = (from_rc, to_rc, promotion)
 
     # ---- bots ----
+    def team(self, color: str) -> list[Player]:
+        """Everyone on a side, bots included: humans first, then the bots."""
+        humans = [p for p in self.players.values() if p.color == color]
+        return humans + list(self.bots.get(color, []))
+
     def sync_bots(self) -> None:
         """Keep 5 bots on any side with fewer than 5 human players, none otherwise."""
         for side in ("white", "black"):
@@ -237,6 +242,7 @@ class Room:
     # ---- wire ----
     def snapshot(self, player: Player) -> dict[str, Any]:
         g = self.game
+        self.sync_bots()  # keep the team lists (and their counts) current
         mine = self.submissions.get(player.id)
         last = None
         if g.last_move is not None:
@@ -257,7 +263,7 @@ class Room:
             "board": g.board_matrix(),
             "turn": g.turn,
             "teams": {
-                color: [{"id": p.id, "name": p.name} for p in self.players.values() if p.color == color]
+                color: [{"id": p.id, "name": p.name} for p in self.team(color)]
                 for color in ("white", "black")
             },
             "legal_moves": g.legal_moves() if my_turn else {},

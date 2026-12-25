@@ -8,7 +8,7 @@ One chess game runs at all times. Anyone who opens the site joins it.
 - **Teams.** A joining player goes to whichever team (White/Black) has fewer players; when the teams are tied, players alternate away from the last join.
 - **Turns.** Every turn the side to move gets an 8-second window. Each player on that team may submit one move, and can change it until the window closes.
 - **Resolution.** When the window closes, one submitted move is picked by weighted random: every human vote is worth 4 tickets, every bot vote 1 (25% of a person).
-- **Bots.** Any side with fewer than 5 human players gets 5 bots, named `Guest######` like everyone else. Each bot picks a move each turn from the engine's near-best choices (`backend/engine.py`, two-ply search, material + piece-square eval, roughly 500–700 Elo), and its vote is worth 25% of a human's. Bots are voters only: they never appear in the team counts.
+- **Bots.** Any side with fewer than 5 human players gets 5 bots, named `Guest######` like everyone else, and they count toward that team's player total in the state (`teams`). Each bot picks a move each turn from the engine's near-best choices (`backend/engine.py`, two-ply search, material + piece-square eval, roughly 500–700 Elo), and its vote is worth 25% of a human's.
 - **Nobody to vote** (bots disabled, or the engine has nothing): a small built-in engine plays a move, so the game never stalls.
 - **Basic chess** otherwise: full legal-move rules (castling, en passant, check/checkmate/stalemate/draws) via `python-chess`. Promoting pawns ask the mover which piece to become (queen if none is sent).
 - **Game over**: the result is shown for 8 seconds, then the board resets and the same teams play on.
