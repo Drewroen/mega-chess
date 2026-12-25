@@ -3,6 +3,24 @@ import Board from './Board';
 import { lastMoveLine } from './lastMove';
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'localhost:8080';
+const NAME_KEY = 'mega-chess-name';
+
+// Display name kept in localStorage so it survives reloads and server restarts
+function savedName() {
+  try {
+    return localStorage.getItem(NAME_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function rememberName(name) {
+  try {
+    if (name) localStorage.setItem(NAME_KEY, name);
+  } catch {
+    // storage blocked: nothing to do
+  }
+}
 
 // Stable per-browser id so a reconnect lands on the same team
 function playerId() {
@@ -28,7 +46,12 @@ function wsUrl() {
     .replace(/\/$/, '');
   const proto = host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'ws' : 'wss';
   const pid = playerId();
-  return `${proto}://${host}/ws${pid ? `?pid=${encodeURIComponent(pid)}` : ''}`;
+  const name = savedName();
+  const query = new URLSearchParams();
+  if (pid) query.set('pid', pid);
+  if (name) query.set('name', name);
+  const qs = query.toString();
+  return `${proto}://${host}/ws${qs ? `?${qs}` : ''}`;
 }
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -62,6 +85,7 @@ export default function App() {
         }
         if (msg.type === 'state') {
           setState(msg);
+          if (msg.you?.name) rememberName(msg.you.name);
         } else if (msg.type === 'error') {
           setPending(null); // rejected move: drop the premove highlight
         }
@@ -151,6 +175,7 @@ export default function App() {
     e.preventDefault();
     const name = nameDraft.trim();
     if (!name) return;
+    rememberName(name);
     wsRef.current?.send(JSON.stringify({ type: 'set_name', name }));
     setSettingsOpen(false);
   };
