@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import engine
 from game import PROMOTION_BY_NAME, MegaChess, to_rc
 
-TURN_SECONDS = float(os.environ.get("TURN_SECONDS", "8"))
+TURN_SECONDS = float(os.environ.get("TURN_SECONDS", "5"))
 RESET_SECONDS = float(os.environ.get("RESET_SECONDS", "8"))
 MAX_NAME_LEN = 20
 MAX_PID_LEN = 64
